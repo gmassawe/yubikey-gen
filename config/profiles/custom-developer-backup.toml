@@ -1,0 +1,25 @@
+# YubiKey Gen - Example Secret-Free Configuration Profile (TOML)
+# Profiles must never contain PINs, PUKs, passphrases, management keys, or private keys.
+
+id = "custom-developer-backup"
+schema_version = "1.0"
+name = "Custom Developer Backup Profile"
+description = "Reusable backup YubiKey blueprint for developer teams."
+intended_use_case = "Secondary backup YubiKey with OpenPGP touch enforcement and FIDO2 PIN."
+role = "Backup"
+required_apps = ["OpenPgp", "Fido2"]
+recommended_algorithms = ["Ed25519", "X25519"]
+hardware_requirements = "YubiKey 5 Series (firmware >= 5.7.0 recommended)."
+default_touch_policy = "On"
+enable_openpgp_kdf = true
+require_fido2_pin = true
+upgrade_piv_mgmt_key_aes256 = true
+steps_summary = [
+  "Verify Backup YubiKey serial number differs from Primary YubiKey.",
+  "Enable OpenPGP KDF and touch policies on SIG, ENC, and AUT slots.",
+  "Set FIDO2 PIN and register Backup YubiKey independently with relying parties."
+]
+compatibility_notes = [
+  "Hardware-generated private keys cannot be copied from a Primary YubiKey."
+]
+applicable_advisories = ["YSA-2024-03", "NIST-IR-8547-PQC"]

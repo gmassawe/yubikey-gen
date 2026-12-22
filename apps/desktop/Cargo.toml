@@ -1,0 +1,51 @@
+[package]
+name = "yubikey-gen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors = ["George Massawe"]
+repository = "https://github.com/gmassawe/yubikey-gen"
+description = "YubiKey provisioning and management application."
+
+[[bin]]
+name = "yubikey-gen"
+path = "src/main.rs"
+
+[package.metadata.generate-rpm]
+summary = "YubiKey provisioning and management application"
+license = "MIT"
+assets = [
+    { source = "../../target/release/yubikey-gen", dest = "/usr/bin/yubikey-gen", mode = "755" },
+    { source = "../../packaging/linux/desktop/yubikey-gen.desktop", dest = "/usr/share/applications/yubikey-gen.desktop", mode = "644" },
+    { source = "../../assets/icons/app/yubikey-gen-256.png", dest = "/usr/share/icons/hicolor/256x256/apps/yubikey-gen.png", mode = "644" },
+    { source = "../../assets/icons/app/yubikey-gen-512.png", dest = "/usr/share/icons/hicolor/512x512/apps/yubikey-gen.png", mode = "644" },
+    { source = "../../LICENSE", dest = "/usr/share/licenses/yubikey-gen/LICENSE", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.requires]
+libxkbcommon = "*"
+
+[package.metadata.generate-rpm.recommends]
+xdg-desktop-portal = "*"
+pcsc-lite = "*"
+gnupg2 = "*"
+openssh-clients = "*"
+yubikey-manager = "*"
+
+[lints]
+workspace = true
+
+[dependencies]
+iced.workspace = true
+rfd.workspace = true
+tokio.workspace = true
+tracing-subscriber.workspace = true
+ykg-advisories.workspace = true
+ykg-core.workspace = true
+ykg-crypto.workspace = true
+ykg-device.workspace = true
+ykg-platform.workspace = true
+ykg-policies.workspace = true
+ykg-profiles.workspace = true
+ykg-provisioning.workspace = true
+ykg-reporting.workspace = true

@@ -1,0 +1,79 @@
+name: CI Quality Gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt-and-clippy:
+    name: Format, Clippy, and Boundaries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ci-lint
+      - name: Install minimal Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev pkg-config
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Validate architecture boundaries and style rules
+        run: bash scripts/check-boundaries.sh
+
+  test-cross-platform:
+    name: Test and Build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ci-${{ matrix.os }}
+      - name: Install minimal Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev pkg-config
+      - name: Run automated test suite (mocked hardware)
+        run: cargo test --workspace
+      - name: Build release binary
+        run: cargo build --release --package yubikey-gen
+      - name: Run non-destructive standalone and ephemeral health checks
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            ./target/release/yubikey-gen.exe --version
+            ./target/release/yubikey-gen.exe --health-check
+            ./target/release/yubikey-gen.exe --ephemeral --health-check
+          else
+            ./target/release/yubikey-gen --version
+            ./target/release/yubikey-gen --health-check
+            ./target/release/yubikey-gen --ephemeral --health-check
+          fi
+
+  security-audit:
+    name: Dependency Audit and License Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories licenses bans

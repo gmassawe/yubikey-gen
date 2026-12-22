@@ -1,0 +1,17 @@
+[package]
+name = "ykg-device"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Hardware abstraction layer, capability engine, mock fixtures, and live device discovery for YubiKey Gen."
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono.workspace = true
+semver.workspace = true
+serde.workspace = true
+tracing.workspace = true
+ykg-core.workspace = true
+ykg-platform.workspace = true

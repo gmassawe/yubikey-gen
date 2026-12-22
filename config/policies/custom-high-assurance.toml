@@ -1,0 +1,18 @@
+# YubiKey Gen - Example Custom Cryptographic Policy (TOML)
+# Importable via ykg-policies::parse_custom_policy_toml
+
+id = "custom-high-assurance"
+version = "1.0.0"
+name = "Custom High-Assurance Workstation Policy"
+category = "Custom"
+description = "Template organizational policy enforcing non-default PINs, AES-256 PIV management keys, touch enforcement, and quantum migration awareness."
+compliance_disclaimer = "Policy alignment is an engineering aid and does not constitute formal NIST, FIPS 140, ISO 27001, or regulatory certification."
+disallowed_algorithms = ["Rsa1024", "Rsa2048", "TripleDes"]
+preferred_asymmetric = ["Ed25519", "X25519", "NistP384", "Rsa4096"]
+require_non_default_pins = true
+require_aes_piv_mgmt_key = true
+require_touch_on_signing = true
+require_touch_on_encryption = true
+require_fido2_pin = true
+cert_expiry_warning_days = 60
+flag_quantum_vulnerable_encryption = true

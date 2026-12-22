@@ -1,0 +1,48 @@
+# Contributing to YubiKey Gen
+
+Thank you for your interest in contributing to **YubiKey Gen**.
+
+## Prerequisites
+
+- Rust toolchain (`1.88+`, Edition 2024) with `rustfmt` and `clippy`
+- On Linux: `libxkbcommon-dev` and `pkg-config`
+
+## Project Layout
+
+- `apps/desktop/` - Native Iced 0.14 desktop application (`yubikey-gen`)
+- `crates/ykg-core/` - Shared types, secret redaction, input validation, OS paths, preferences
+- `crates/ykg-crypto/` - OpenPGP/PIV/SSH command planners, PEM inspection, PQC assessment
+- `crates/ykg-device/` - Hardware capability model and device provider (`SystemDeviceProvider`, test mocks)
+- `crates/ykg-policies/` - Versioned cryptographic policy checks
+- `crates/ykg-advisories/` - Local advisory matching and offline Ed25519 signature verification
+- `crates/ykg-profiles/` - Secret-free TOML configuration profiles
+- `crates/ykg-provisioning/` - Two-phase provisioning planner, dry-run engine, destructive reset gate
+- `crates/ykg-reporting/` - Sanitized Markdown, JSON, and HTML report exporters
+- `crates/ykg-platform/` - Host tool and smart card service diagnostics
+
+## Engineering and Security Rules
+
+1. Use **YubiKey Gen** as the official application name in UI, docs, and metadata.
+2. Never log, serialize, or persist PINs, PUKs, Admin PINs, management keys, OTP seeds, or private keys. Clear UI secret buffers immediately after use.
+3. Never pass secrets via command-line arguments and never invoke shell wrappers (`sh -c`, `cmd /c`).
+4. Never auto-retry failed PIN or PUK operations.
+5. Do not add `unsafe` blocks, `.unwrap()`, `.expect()`, or `panic!()` in production code.
+6. Respect the one-way crate dependency graph enforced by `scripts/check-boundaries.sh`.
+7. Never execute writes against physical YubiKeys in automated tests; write deterministic tests using `MockDeviceProvider` under `#[cfg(test)]`.
+8. Keep prose and UI copy plain, direct, and concise: no emojis, no marketing language, and use ASCII hyphen-minus (`-`) instead of em/en dashes.
+9. Use Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`, `security:`).
+
+## Verification Before Opening a Pull Request
+
+Run all checks locally before submitting a PR:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+bash scripts/check-boundaries.sh
+```
+
+## Reporting Security Issues
+
+Do not open public issues for suspected security vulnerabilities. Follow the private reporting process in [SECURITY.md](SECURITY.md).

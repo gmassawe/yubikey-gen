@@ -1,0 +1,78 @@
+# Centralized cross-platform packaging configuration for cargo-packager.
+# Covers Linux (.deb, .AppImage, pacman), Windows (.exe NSIS, .msi WiX), and macOS (.app, .dmg).
+# Companion tool for Linux .rpm: `cargo generate-rpm -p apps/desktop` (configured in apps/desktop/Cargo.toml).
+
+name = "yubikey-gen"
+product-name = "YubiKey Gen"
+version = "0.1.0"
+identifier = "io.github.gmassawe.yubikey-gen"
+description = "YubiKey provisioning and management application."
+long-description = """
+YubiKey Gen is a cross-platform, local-first desktop application for guided YubiKey
+provisioning, hardware capability inspection, cryptographic policy evaluation,
+security advisory matching, and post-quantum cryptography readiness assessment.
+Independent open-source project not affiliated with Yubico AB.
+"""
+authors = ["George Massawe"]
+publisher = "George Massawe"
+homepage = "https://github.com/gmassawe/yubikey-gen"
+license-file = "LICENSE"
+copyright = "Copyright (c) 2026 George Massawe"
+category = "Utility"
+out-dir = "target/packager"
+# Binaries are pre-built for the active target before invoking cargo-packager so
+# target-specific or Universal builds are never overwritten.
+
+icons = [
+  "assets/icons/app/yubikey-gen-32.png",
+  "assets/icons/app/yubikey-gen-128.png",
+  "assets/icons/app/yubikey-gen-256.png",
+  "assets/icons/app/yubikey-gen-512.png",
+  "assets/icons/app/yubikey-gen.ico",
+  "assets/icons/app/AppIcon.icns",
+]
+
+[[binaries]]
+path = "target/release/yubikey-gen"
+main = true
+
+[deb]
+section = "utils"
+priority = "optional"
+desktop-template = "packaging/linux/desktop/yubikey-gen.desktop"
+# Binary links only libc/libm/libgcc_s directly; libxkbcommon is dynamically loaded by winit.
+# Optional smart card, portal, and hardware CLI tools are listed as recommends.
+depends = ["libc6", "libgcc-s1", "libxkbcommon0"]
+recommends = ["xdg-desktop-portal", "pcscd", "gnupg", "openssh-client", "yubikey-manager"]
+
+[appimage]
+bundle-media-framework = false
+
+[pacman]
+depends = ["glibc", "gcc-libs", "libxkbcommon"]
+optdepends = [
+  "xdg-desktop-portal: Native desktop file dialogs",
+  "pcsclite: PC/SC smart card daemon for OpenPGP and PIV",
+  "ccid: USB CCID smart card driver",
+  "yubikey-manager: Live YubiKey CLI discovery and management",
+  "gnupg: OpenPGP card workflows",
+  "openssh: FIDO2 hardware SSH keys",
+]
+
+[nsis]
+display-language-selector = false
+install-mode = "both"
+installer-icon = "assets/icons/app/yubikey-gen.ico"
+
+[wix]
+language = "en-US"
+
+[macos]
+minimum-system-version = "12.0"
+entitlements = "packaging/macos/entitlements.plist"
+hardened-runtime = true
+
+[dmg]
+window-size = { width = 660, height = 400 }
+app-position = { x = 180, y = 170 }
+application-folder-position = { x = 480, y = 170 }

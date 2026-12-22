@@ -1,0 +1,14 @@
+Bundled Typography Licenses
+===========================
+
+1. Lato (Lato-Regular.ttf, Lato-Medium.ttf, Lato-Semibold.ttf, Lato-Bold.ttf)
+   Designed by Lukasz Dziedzic (tyPoland).
+   Licensed under the SIL Open Font License, Version 1.1.
+
+2. Fira Code (FiraCode-Regular.ttf, FiraCode-Medium.ttf)
+   Designed by Nikita Prokopov.
+   Licensed under the SIL Open Font License, Version 1.1.
+
+Both font families are bundled directly into the YubiKey Gen binary so typography
+renders crisply and consistently across Linux, macOS, and Windows without relying
+on unpredictable system fallback fonts.

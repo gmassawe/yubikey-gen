@@ -1,0 +1,23 @@
+[package]
+name = "ykg-provisioning"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Two-phase provisioning transaction engine, dry-run planner, and 10-step destructive safety gate for YubiKey Gen."
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono.workspace = true
+serde.workspace = true
+uuid.workspace = true
+ykg-core.workspace = true
+ykg-device.workspace = true
+ykg-policies.workspace = true
+ykg-profiles.workspace = true
+ykg-reporting.workspace = true
+
+[dev-dependencies]
+ykg-advisories.workspace = true
+ykg-crypto.workspace = true

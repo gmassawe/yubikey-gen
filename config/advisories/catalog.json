@@ -1,0 +1,59 @@
+{
+  "catalog_version": "2026.12.20-1",
+  "last_updated": "2026-12-20T00:00:00Z",
+  "advisories": [
+    {
+      "identifier": "YSA-2024-03",
+      "title": "Infineon ECDSA Private Key Recovery Side-Channel Vulnerability",
+      "severity": "Moderate",
+      "description": "A physical side-channel flaw in a third-party Infineon cryptographic library allows ECDSA key recovery with specialized physical equipment, physical possession of the key, and supplemental PIN/user context (CVSS 4.9).",
+      "affected_devices": [
+        "YubiKey 5 Series (< 5.7.0)",
+        "Security Key Series (< 5.7.0)",
+        "YubiKey Bio (< 5.7.2)"
+      ],
+      "affected_firmware": "< 5.7.0 (Bio < 5.7.2)",
+      "firmware_req": "<5.7.0",
+      "impact": "Targeted physical side-channel attacks could recover affected ECDSA private keys used in FIDO, PIV, or OpenPGP.",
+      "recommendation": "YubiKey firmware is non-upgradable. Assess physical threat exposure; for high-assurance environments, migrate to YubiKey firmware 5.7.0+ (which uses Yubico's own cryptographic library) and maintain physical custody.",
+      "source": "https://www.yubico.com/support/security-advisories/ysa-2024-03/",
+      "published": "2024-09-03",
+      "last_verified": "2026-12-20",
+      "is_local_config_finding": false
+    },
+    {
+      "identifier": "NIST-IR-8547-PQC",
+      "title": "Post-Quantum Cryptography Transition Roadmap (NIST IR 8547 / CISA 2026)",
+      "severity": "Info",
+      "description": "NIST IR 8547 schedules 112-bit classical public-key algorithms (e.g. RSA-2048) for deprecation after 2030 and classical RSA/ECC for disallowance after 2035 in favor of FIPS 203 (ML-KEM), FIPS 204 (ML-DSA), and FIPS 205 (SLH-DSA).",
+      "affected_devices": [
+        "All classical-only YubiKey 4/5, Bio, and Security Key devices"
+      ],
+      "affected_firmware": "< 6.0.0",
+      "firmware_req": "<6.0.0",
+      "impact": "Not an immediate compromise; long-lived encrypted archives face Harvest-Now-Decrypt-Later exposure, and hardware refresh planning is required before 2035.",
+      "recommendation": "Inventory long-lived keys, use strong classical defaults today (Ed25519/P-384/RSA-4096/AES-256), and plan future hardware migration to production PQC-capable keys.",
+      "source": "https://csrc.nist.gov/pubs/ir/8547/",
+      "published": "2024-11-12",
+      "last_verified": "2026-12-20",
+      "is_local_config_finding": false
+    },
+    {
+      "identifier": "YKG-ADV-LEGACY-3DES",
+      "title": "Legacy 3DES PIV Management Key Deprecation",
+      "severity": "Moderate",
+      "description": "Older YubiKey PIV configurations default to a factory-known 3DES management key (0102030405060708...), allowing unauthorized PIV slot changes if left unchanged.",
+      "affected_devices": [
+        "YubiKey 4 / YubiKey 5 Series with PIV"
+      ],
+      "affected_firmware": "All PIV-capable firmware",
+      "firmware_req": null,
+      "impact": "Anyone with temporary physical or USB access can overwrite PIV keys or certificates if the default management key is retained.",
+      "recommendation": "Rotate the PIV management key away from factory default and upgrade to AES-256 on firmware >= 5.4.2.",
+      "source": "https://docs.yubico.com/yesdk/users-manual/application-piv/pin-puk-mgmt-key.html",
+      "published": "2023-06-01",
+      "last_verified": "2026-12-20",
+      "is_local_config_finding": false
+    }
+  ]
+}

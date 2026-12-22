@@ -1,0 +1,126 @@
+name: Packaging Validation
+
+# Validates cross-platform installer generation, OS binary dependencies (readelf/dumpbin/otool),
+# and non-destructive Linux package install/startup/uninstall flows without publishing releases.
+
+on:
+  pull_request:
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "Packager.toml"
+      - "apps/desktop/**"
+      - "assets/icons/**"
+      - "packaging/**"
+      - "scripts/**"
+      - "tests/packaging/**"
+      - ".github/workflows/packaging.yml"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  validate-linux-packaging:
+    name: Linux Packaging & Install Validation (DEB, RPM, Portable)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: packaging-linux
+      - name: Install Linux packaging prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev pkg-config file
+      - name: Build release binary and install cargo-generate-rpm
+        run: |
+          cargo build --release --package yubikey-gen
+          cargo install cargo-generate-rpm --locked
+      - name: Build Linux DEB and RPM packages
+        run: |
+          bash scripts/package-linux.sh --deb-only --skip-build
+          cargo generate-rpm -p apps/desktop
+      - name: Validate standalone binary, ephemeral mode, and DEB layout
+        run: |
+          DEB_PATH="$(ls target/dist/yubikey-gen_*.deb | head -n 1)"
+          bash tests/packaging/validate_linux_install.sh target/release/yubikey-gen "$DEB_PATH"
+          ./target/release/yubikey-gen --ephemeral --health-check
+      - name: Validate native APT install, non-root health check, and data-preserving uninstall
+        run: |
+          DEB_PATH="$(ls target/dist/yubikey-gen_*.deb | head -n 1)"
+          sudo apt-get install -y "./$DEB_PATH"
+          test -x /usr/bin/yubikey-gen
+          test -f /usr/share/applications/yubikey-gen.desktop
+          mkdir -p "$HOME/.config/yubikey-gen"
+          echo "theme = \"Dark\"" > "$HOME/.config/yubikey-gen/settings.toml"
+          (cd /tmp && /usr/bin/yubikey-gen --health-check)
+          sudo apt-get remove -y yubikey-gen
+          test ! -e /usr/bin/yubikey-gen
+          test -f "$HOME/.config/yubikey-gen/settings.toml"
+
+  validate-windows-packaging:
+    name: Windows Packaging & PE Inspection (NSIS, MSI, ZIP)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: packaging-windows
+      - name: Build release binary and install cargo-packager
+        run: |
+          cargo build --release --package yubikey-gen
+          cargo install cargo-packager --locked
+      - name: Build Windows NSIS and MSI installers
+        run: cargo packager --release --formats nsis,wix
+      - name: Inspect PE dependencies and verify no WebView2 linkage
+        shell: pwsh
+        run: |
+          $bin = "target/release/yubikey-gen.exe"
+          & $bin --version
+          & $bin --health-check
+          & $bin --ephemeral --health-check
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (Test-Path $vswhere) {
+            $vcPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            $dumpbin = Get-ChildItem -Path "$vcPath\VC\Tools\MSVC" -Filter dumpbin.exe -Recurse | Select-Object -First 1
+            if ($dumpbin) {
+              $deps = & $dumpbin.FullName /dependents $bin
+              $deps | Out-Host
+              if ($deps -match "WebView2") { throw "Unexpected WebView2 dependency found." }
+            }
+          }
+
+  validate-macos-packaging:
+    name: macOS Universal Bundle & otool Inspection (DMG)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: packaging-macos
+      - name: Build Universal macOS binary (arm64 + x86_64) and assemble DMG
+        run: |
+          set -euo pipefail
+          cargo build --release --package yubikey-gen --target aarch64-apple-darwin
+          cargo build --release --package yubikey-gen --target x86_64-apple-darwin
+          mkdir -p target/universal
+          lipo -create \
+            target/aarch64-apple-darwin/release/yubikey-gen \
+            target/x86_64-apple-darwin/release/yubikey-gen \
+            -output target/universal/yubikey-gen
+          lipo -info target/universal/yubikey-gen
+          otool -L target/universal/yubikey-gen
+          ./target/universal/yubikey-gen --health-check
+          ./target/universal/yubikey-gen --ephemeral --health-check
+          mkdir -p "target/dmg-stage/YubiKey Gen.app/Contents/MacOS" "target/dmg-stage/YubiKey Gen.app/Contents/Resources"
+          cp target/universal/yubikey-gen "target/dmg-stage/YubiKey Gen.app/Contents/MacOS/yubikey-gen"
+          cp assets/icons/app/AppIcon.icns "target/dmg-stage/YubiKey Gen.app/Contents/Resources/AppIcon.icns"
+          ln -s /Applications "target/dmg-stage/Applications"
+          hdiutil create -volname "YubiKey Gen" -srcfolder target/dmg-stage -ov -format UDZO target/YubiKey-Gen-universal.dmg

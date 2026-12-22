@@ -1,0 +1,84 @@
+name: Advisory Catalog Sync & Verification
+
+# Security trust boundary:
+# - GitHub Actions NEVER holds any advisory private signing key.
+# - Weekly job checks Yubico's official Security Advisories page and opens a Pull Request
+#   for human maintainer review (never auto-merges or auto-signs).
+# - Verification job runs with read-only permissions on every advisory change to validate
+#   JSON schema, Rust tests, and (once published) verify catalog.json.sig against the
+#   committed Ed25519 public key (config/advisories/advisory-signing-key.pub).
+
+on:
+  schedule:
+    - cron: "0 9 * * 1"
+  pull_request:
+    paths:
+      - "config/advisories/**"
+  push:
+    branches: [main]
+    paths:
+      - "config/advisories/**"
+  workflow_dispatch:
+
+jobs:
+  sync-yubico-advisories:
+    name: Weekly Yubico Advisory Discovery (PR Only)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check official Yubico advisories page for new YSA entries
+        run: python3 scripts/sync-yubico-advisories.py --min-year 2024
+      - name: Validate schema and run advisory unit tests
+        run: |
+          python3 scripts/sync-yubico-advisories.py --validate-only
+          cargo test -p ykg-advisories
+          bash scripts/check-boundaries.sh
+      - name: Open Pull Request for Maintainer Review & Offline Signing
+        uses: peter-evans/create-pull-request@v7
+        with:
+          commit-message: "security(advisories): draft sync of newly published Yubico advisories"
+          branch: "automated/advisory-sync"
+          title: "Security Advisory Catalog Update (Maintainer Review & Offline Signature Required)"
+          body: |
+            Automated weekly check detected newly published Yubico security advisories.
+
+            ### Maintainer Checklist Before Merging
+            1. Verify severity, affected models, and exact affected firmware versions on https://www.yubico.com/support/security-advisories/.
+            2. Update `affected_devices`, `affected_firmware`, and SemVer `firmware_req` (for example `<5.8.0`).
+            3. Sign `config/advisories/catalog.json` **locally offline** (never in CI):
+               `ADVISORY_SIGNING_KEY_PKCS8_B64=... cargo run -p ykg-advisories --bin ykg-advisory-sign -- sign config/advisories/catalog.json config/advisories/catalog.json.sig`
+            4. Commit `config/advisories/catalog.json.sig` to this branch so CI can verify the signature using the public key.
+
+  verify-advisory-catalog:
+    name: Verify Catalog Schema & Offline Ed25519 Signature
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Validate catalog JSON schema and Rust tests
+        run: |
+          python3 scripts/sync-yubico-advisories.py --validate-only
+          cargo test -p ykg-advisories
+          bash scripts/check-boundaries.sh
+      - name: Verify detached Ed25519 signature (public key only)
+        run: |
+          PUB_FILE="config/advisories/advisory-signing-key.pub"
+          SIG_FILE="config/advisories/catalog.json.sig"
+          if [ -f "$PUB_FILE" ]; then
+            if [ ! -f "$SIG_FILE" ]; then
+              echo "FAIL: $PUB_FILE is published, so $SIG_FILE is required." >&2
+              exit 1
+            fi
+            PUB_KEY="$(tr -d '[:space:]' < "$PUB_FILE")"
+            cargo run --package ykg-advisories --bin ykg-advisory-sign -- \
+              verify config/advisories/catalog.json "$SIG_FILE" "$PUB_KEY"
+          else
+            echo "No public signing key published yet ($PUB_FILE); schema validation passed."
+          fi

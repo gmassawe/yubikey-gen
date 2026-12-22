@@ -1,0 +1,61 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/ykg-core",
+    "crates/ykg-crypto",
+    "crates/ykg-platform",
+    "crates/ykg-device",
+    "crates/ykg-policies",
+    "crates/ykg-advisories",
+    "crates/ykg-profiles",
+    "crates/ykg-reporting",
+    "crates/ykg-provisioning",
+    "apps/desktop",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+ykg-core = { path = "crates/ykg-core" }
+ykg-crypto = { path = "crates/ykg-crypto" }
+ykg-platform = { path = "crates/ykg-platform" }
+ykg-device = { path = "crates/ykg-device" }
+ykg-policies = { path = "crates/ykg-policies" }
+ykg-advisories = { path = "crates/ykg-advisories" }
+ykg-profiles = { path = "crates/ykg-profiles" }
+ykg-reporting = { path = "crates/ykg-reporting" }
+ykg-provisioning = { path = "crates/ykg-provisioning" }
+
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+iced = { version = "0.14.0", features = ["tokio", "image"] }
+rand = "0.9"
+regex = "1.13"
+rfd = "0.17"
+ring = "0.17"
+semver = { version = "1.0", features = ["serde"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+tokio = { version = "1.54", features = ["rt-multi-thread"] }
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
+uuid = { version = "1.29", features = ["v4", "serde"] }
+zeroize = "1.9"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+# Optimize third-party rendering/image/font crates even in `cargo run` dev builds
+# so the desktop UI stays responsive while workspace crates still compile quickly.
+[profile.dev.package."*"]
+opt-level = 2

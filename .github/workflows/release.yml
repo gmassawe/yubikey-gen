@@ -1,0 +1,377 @@
+name: Release
+
+# Cross-platform release pipeline for YubiKey Gen across all major desktop OSes and architectures:
+# - Linux (x86_64 & arm64): portable .tar.gz, native Debian/Ubuntu .deb, native Fedora/RHEL .rpm, Arch PKGBUILD
+# - macOS (Universal arm64 + x86_64): single Universal .dmg + portable .tar.gz containing YubiKey Gen.app
+# - Windows (x86_64 & arm64): portable .zip with install.ps1/uninstall.ps1 + native x86_64 NSIS .exe and WiX .msi installers
+# - Integrity: Cargo metadata SBOM + combined SHA256SUMS.txt
+#
+# Code Signing Policy:
+# - Never claims signed or notarized artifacts unless operator signing secrets are configured.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-linux:
+    name: Build Linux (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: x86_64
+            target: x86_64-unknown-linux-gnu
+            deb_arch: amd64
+            rpm_arch: x86_64
+            include_common: true
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            target: aarch64-unknown-linux-gnu
+            deb_arch: arm64
+            rpm_arch: aarch64
+            include_common: false
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine version
+        id: version
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${{ inputs.tag }}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install minimal Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev pkg-config file
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Run automated test suite
+        run: cargo test --workspace
+
+      - name: Build release binary
+        run: cargo build --release --package yubikey-gen --target ${{ matrix.target }}
+
+      - name: Install cargo-generate-rpm
+        run: cargo install cargo-generate-rpm --locked
+
+      - name: Verify binary and assemble Linux portable archive, DEB, and RPM
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+          BIN_DIR="target/${{ matrix.target }}/release"
+          BIN_PATH="${BIN_DIR}/yubikey-gen"
+          PKG_NAME="yubikey-gen_${VERSION}_Linux_${{ matrix.arch }}"
+          STAGE="dist/${PKG_NAME}"
+          mkdir -p "${STAGE}/icons" dist/assets
+
+          # Standalone non-destructive startup verification (including ephemeral zero-write mode)
+          "${BIN_PATH}" --version
+          "${BIN_PATH}" --ephemeral --health-check
+
+          # 1. Portable Linux .tar.gz archive (works standalone or via ./install.sh)
+          cp "${BIN_PATH}" "${STAGE}/yubikey-gen"
+          cp README.md LICENSE CHANGELOG.md "${STAGE}/"
+          cp packaging/linux/desktop/yubikey-gen.desktop "${STAGE}/yubikey-gen.desktop"
+          cp scripts/install-linux.sh "${STAGE}/install.sh"
+          cp scripts/uninstall-linux.sh "${STAGE}/uninstall.sh"
+          chmod +x "${STAGE}/yubikey-gen" "${STAGE}/install.sh" "${STAGE}/uninstall.sh"
+          for size in 16 32 64 128 256 512; do
+            cp "assets/icons/app/yubikey-gen-${size}.png" "${STAGE}/icons/"
+          done
+          tar -C dist -czf "dist/assets/${PKG_NAME}.tar.gz" "${PKG_NAME}"
+
+          # 2. Native Debian/Ubuntu .deb package
+          VERSION="${VERSION}" ARCH_DEB="${{ matrix.deb_arch }}" BIN_PATH="${BIN_PATH}" \
+            OUT_DIR="dist/assets" bash scripts/package-linux.sh --deb-only --skip-build
+          DEB_PATH="$(ls dist/assets/yubikey-gen_${VERSION}_${{ matrix.deb_arch }}.deb)"
+          bash tests/packaging/validate_linux_install.sh "${BIN_PATH}" "${DEB_PATH}"
+
+          # 3. Native Fedora/RHEL/openSUSE .rpm package
+          mkdir -p target/release
+          cp "${BIN_PATH}" target/release/yubikey-gen
+          cargo generate-rpm -p apps/desktop --arch "${{ matrix.rpm_arch }}"
+          cp target/generate-rpm/*.rpm dist/assets/
+
+          # 4. Arch PKGBUILD and dependency SBOM (emitted once from x86_64)
+          if [ "${{ matrix.include_common }}" = "true" ]; then
+            cp packaging/linux/arch/PKGBUILD dist/assets/PKGBUILD
+            cargo metadata --format-version 1 --locked > "dist/assets/yubikey-gen_${VERSION}_sbom-metadata.json"
+          fi
+
+      - name: Upload Linux release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-Linux-${{ matrix.arch }}
+          path: dist/assets/*
+
+  build-macos:
+    name: Build macOS (Universal arm64 + x86_64)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine version
+        id: version
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${{ inputs.tag }}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install Rust toolchain (Apple Silicon + Intel)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-macos-universal
+
+      - name: Run automated test suite
+        run: cargo test --workspace
+
+      - name: Build Universal macOS binary, .app bundle, DMG, and portable archive
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+
+          cargo build --release --package yubikey-gen --target aarch64-apple-darwin
+          cargo build --release --package yubikey-gen --target x86_64-apple-darwin
+
+          mkdir -p target/universal dist/assets
+          lipo -create \
+            target/aarch64-apple-darwin/release/yubikey-gen \
+            target/x86_64-apple-darwin/release/yubikey-gen \
+            -output target/universal/yubikey-gen
+          chmod +x target/universal/yubikey-gen
+          lipo -info target/universal/yubikey-gen
+          otool -L target/universal/yubikey-gen
+          ./target/universal/yubikey-gen --version
+          ./target/universal/yubikey-gen --ephemeral --health-check
+
+          PKG_NAME="yubikey-gen_${VERSION}_Darwin_universal"
+          STAGE="dist/${PKG_NAME}"
+          APP_BUNDLE="${STAGE}/YubiKey Gen.app"
+          APP_CONTENTS="${APP_BUNDLE}/Contents"
+          mkdir -p "${APP_CONTENTS}/MacOS" "${APP_CONTENTS}/Resources"
+
+          cp target/universal/yubikey-gen "${APP_CONTENTS}/MacOS/yubikey-gen"
+          cp assets/icons/app/AppIcon.icns "${APP_CONTENTS}/Resources/AppIcon.icns"
+
+          cat > "${APP_CONTENTS}/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>YubiKey Gen</string>
+            <key>CFBundleDisplayName</key><string>YubiKey Gen</string>
+            <key>CFBundleIdentifier</key><string>io.github.gmassawe.yubikey-gen</string>
+            <key>CFBundleVersion</key><string>${VERSION}</string>
+            <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+            <key>CFBundleExecutable</key><string>yubikey-gen</string>
+            <key>CFBundleIconFile</key><string>AppIcon</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>12.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+
+          # Sign bundle only when operator signing identity is configured
+          if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            codesign --force --deep --options runtime \
+              --entitlements packaging/macos/entitlements.plist \
+              --sign "${APPLE_SIGNING_IDENTITY}" \
+              "${APP_BUNDLE}"
+            codesign --verify --deep --strict "${APP_BUNDLE}"
+          fi
+
+          # 1. Single Universal macOS .dmg with Applications drag-and-drop shortcut
+          DMG_STAGE="dist/dmg-stage"
+          mkdir -p "${DMG_STAGE}"
+          cp -R "${APP_BUNDLE}" "${DMG_STAGE}/"
+          ln -s /Applications "${DMG_STAGE}/Applications"
+          hdiutil create \
+            -volname "YubiKey Gen" \
+            -srcfolder "${DMG_STAGE}" \
+            -ov -format UDZO \
+            "dist/assets/YubiKey-Gen_${VERSION}_macOS_universal.dmg"
+
+          # 2. Portable Darwin .tar.gz archive (includes uninstall helper)
+          cp scripts/uninstall-macos.sh "${STAGE}/uninstall.sh"
+          chmod +x "${STAGE}/uninstall.sh"
+          cp README.md LICENSE CHANGELOG.md "${STAGE}/"
+          tar -C dist -czf "dist/assets/${PKG_NAME}.tar.gz" "${PKG_NAME}"
+
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-Darwin-universal
+          path: dist/assets/*
+
+  build-windows:
+    name: Build Windows (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            arch: x86_64
+            target: x86_64-pc-windows-msvc
+            build_installers: true
+          - runner: windows-11-arm
+            arch: arm64
+            target: aarch64-pc-windows-msvc
+            build_installers: false
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine version
+        id: version
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${{ inputs.tag }}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Run automated test suite
+        run: cargo test --workspace
+
+      - name: Build release binary
+        run: cargo build --release --package yubikey-gen --target ${{ matrix.target }}
+
+      - name: Install cargo-packager for native installers (x86_64)
+        if: matrix.build_installers
+        run: cargo install cargo-packager --locked
+
+      - name: Verify binary and package Windows ZIP and native installers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "${{ steps.version.outputs.version }}"
+          $binDir = "target\${{ matrix.target }}\release"
+          $exePath = "$binDir\yubikey-gen.exe"
+          $name = "yubikey-gen_${version}_Windows_${{ matrix.arch }}"
+          $stage = "dist\$name"
+
+          & $exePath --version
+          & $exePath --ephemeral --health-check
+
+          # 1. Portable Windows .zip archive (run directly or install per-user via install.ps1)
+          New-Item -ItemType Directory -Force -Path $stage, "dist\assets" | Out-Null
+          Copy-Item $exePath $stage
+          Copy-Item "assets\icons\app\yubikey-gen.ico" $stage
+          Copy-Item "packaging\windows\install.ps1", "packaging\windows\uninstall.ps1" $stage
+          Copy-Item "README.md", "LICENSE", "CHANGELOG.md" $stage
+          Compress-Archive -Path "$stage\*" -DestinationPath "dist\assets\$name.zip" -Force
+
+          # 2. Native NSIS (.exe) and WiX (.msi) installers on x86_64
+          if ("${{ matrix.build_installers }}" -eq "true") {
+            New-Item -ItemType Directory -Force -Path "target\release" | Out-Null
+            Copy-Item -Force $exePath "target\release\yubikey-gen.exe"
+            cargo packager --release --formats nsis,wix
+            Copy-Item "target\packager\*.exe" "dist\assets\" -ErrorAction SilentlyContinue
+            Copy-Item "target\packager\*.msi" "dist\assets\" -ErrorAction SilentlyContinue
+          }
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-Windows-${{ matrix.arch }}
+          path: dist/assets/*
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build-linux, build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        working-directory: artifacts
+        run: |
+          rm -f SHA256SUMS.txt
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          name: YubiKey Gen ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          body: |
+            ### Downloads by Platform
+
+            - **Linux (`x86_64` & `arm64`)**: Native `.deb` (Debian/Ubuntu), `.rpm` (Fedora/RHEL/openSUSE), portable `.tar.gz` (includes non-root `install.sh` / `uninstall.sh`), and Arch `PKGBUILD`.
+            - **macOS (Apple Silicon & Intel)**: Single Universal `YubiKey-Gen_*_macOS_universal.dmg` and portable `.tar.gz`.
+            - **Windows (`x86_64` & `arm64`)**: Portable `.zip` (includes per-user `install.ps1` / `uninstall.ps1`) plus native `x86_64` NSIS `.exe` and WiX `.msi` installers.
+
+            ### Security & Verification Notice
+
+            - Verify all downloaded artifacts against `SHA256SUMS.txt`.
+            - For air-gapped or zero-disk-write sessions, launch any portable or installed binary with `yubikey-gen --ephemeral` (or `YKG_EPHEMERAL=1`).
+            - Unless signing certificates are configured in repository secrets, Windows and macOS binaries in this release are unsigned.
+            - YubiKey Gen is an independent open-source project by George Massawe and is not affiliated with Yubico AB.
+          files: artifacts/*

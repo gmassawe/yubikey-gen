@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Minimal Hardened Runtime entitlements for YubiKey Gen on macOS.
+     Does not disable library validation, allow unsigned executable memory, or weaken Gatekeeper. -->
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.smartcard</key>
+    <true/>
+</dict>
+</plist>

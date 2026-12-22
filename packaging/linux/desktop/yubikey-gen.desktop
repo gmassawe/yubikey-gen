@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=YubiKey Gen
+GenericName=YubiKey Provisioning & Security Manager
+Comment=YubiKey provisioning and management application
+Exec=yubikey-gen
+Icon=yubikey-gen
+Terminal=false
+Categories=Utility;Security;System;
+Keywords=yubikey;security;fido2;openpgp;piv;passkey;pqc;hardware;
+StartupWMClass=yubikey-gen
+StartupNotify=true

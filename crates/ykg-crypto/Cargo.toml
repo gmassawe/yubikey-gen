@@ -1,0 +1,20 @@
+[package]
+name = "ykg-crypto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Cryptographic algorithm registry, post-quantum readiness engine, passphrase generator, and OpenPGP/SSH plan builders."
+
+[lints]
+workspace = true
+
+[dependencies]
+base64.workspace = true
+chrono.workspace = true
+rand.workspace = true
+ring.workspace = true
+serde.workspace = true
+ykg-core.workspace = true
+
+[dev-dependencies]
+semver.workspace = true

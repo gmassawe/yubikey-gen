@@ -1,0 +1,163 @@
+//! Maintainer CLI for Ed25519 key generation, signing, and verification of
+//! `config/advisories/catalog.json` used by YubiKey Gen and GitHub Actions.
+//!
+//! Security notes:
+//! - Private keys are read exclusively from the `ADVISORY_SIGNING_KEY_PKCS8_B64` environment
+//!   variable (never from CLI argv) and wrapped in zeroizing memory.
+//! - Every signed catalog is validated against `AdvisoryCatalog` schema and self-verified.
+
+use base64::Engine;
+use ring::rand::SystemRandom;
+use ring::signature::{Ed25519KeyPair, KeyPair};
+use std::path::Path;
+use std::process::ExitCode;
+use ykg_advisories::{AdvisoryCatalog, load_verified_local_catalog_b64_key};
+use ykg_core::SecretText;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("keygen") => run_keygen(),
+        Some("sign") => {
+            let (Some(catalog), Some(sig_out)) = (args.get(1), args.get(2)) else {
+                eprintln!("Usage: ykg-advisory-sign sign <catalog.json> <catalog.json.sig>");
+                return ExitCode::FAILURE;
+            };
+            run_sign(Path::new(catalog), Path::new(sig_out))
+        }
+        Some("verify") => {
+            let (Some(catalog), Some(sig_file), Some(pubkey_b64)) =
+                (args.get(1), args.get(2), args.get(3))
+            else {
+                eprintln!(
+                    "Usage: ykg-advisory-sign verify <catalog.json> <catalog.json.sig> <pubkey-b64>"
+                );
+                return ExitCode::FAILURE;
+            };
+            run_verify(Path::new(catalog), Path::new(sig_file), pubkey_b64)
+        }
+        _ => {
+            eprintln!(
+                "YubiKey Gen Advisory Signer\n\n\
+                 USAGE:\n\
+                   ykg-advisory-sign keygen\n\
+                   ADVISORY_SIGNING_KEY_PKCS8_B64=... ykg-advisory-sign sign <catalog.json> <out.sig>\n\
+                   ykg-advisory-sign verify <catalog.json> <catalog.sig> <pubkey-b64>"
+            );
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_keygen() -> ExitCode {
+    let rng = SystemRandom::new();
+    let pkcs8 = match Ed25519KeyPair::generate_pkcs8(&rng) {
+        Ok(doc) => doc,
+        Err(err) => {
+            eprintln!("Failed generating Ed25519 keypair: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let pair = match Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()) {
+        Ok(p) => p,
+        Err(err) => {
+            eprintln!("Failed loading generated Ed25519 keypair: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let priv_b64 = base64::engine::general_purpose::STANDARD.encode(pkcs8.as_ref());
+    let pub_b64 = base64::engine::general_purpose::STANDARD.encode(pair.public_key().as_ref());
+    println!("ADVISORY_SIGNING_KEY_PKCS8_B64={priv_b64}");
+    println!("ADVISORY_PUBLIC_KEY_B64={pub_b64}");
+    eprintln!(
+        "Store ADVISORY_SIGNING_KEY_PKCS8_B64 ONLY in offline encrypted storage on your trusted signing machine.\n\
+         Never commit private keys to Git or upload them to CI / GitHub Actions Secrets."
+    );
+    ExitCode::SUCCESS
+}
+
+fn run_sign(catalog_path: &Path, sig_out_path: &Path) -> ExitCode {
+    let key_env = match std::env::var("ADVISORY_SIGNING_KEY_PKCS8_B64") {
+        Ok(v) if !v.trim().is_empty() => SecretText::new(v),
+        _ => {
+            eprintln!(
+                "Missing ADVISORY_SIGNING_KEY_PKCS8_B64 environment variable (base64 PKCS#8 Ed25519 key)."
+            );
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let pkcs8_bytes =
+        match base64::engine::general_purpose::STANDARD.decode(key_env.expose_secret().trim()) {
+            Ok(b) => b,
+            Err(err) => {
+                eprintln!("Invalid base64 in ADVISORY_SIGNING_KEY_PKCS8_B64: {err}");
+                return ExitCode::FAILURE;
+            }
+        };
+
+    let pair = match Ed25519KeyPair::from_pkcs8(&pkcs8_bytes) {
+        Ok(p) => p,
+        Err(err) => {
+            eprintln!("Invalid PKCS#8 Ed25519 private key: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let payload = match std::fs::read(catalog_path) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            eprintln!("Failed reading {}: {err}", catalog_path.display());
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let parsed: AdvisoryCatalog = match serde_json::from_slice(&payload) {
+        Ok(c) => c,
+        Err(err) => {
+            eprintln!("Refusing to sign invalid AdvisoryCatalog JSON: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let sig = pair.sign(&payload);
+    let sig_b64 = base64::engine::general_purpose::STANDARD.encode(sig.as_ref());
+    if let Err(err) = std::fs::write(sig_out_path, format!("{sig_b64}\n")) {
+        eprintln!("Failed writing signature {}: {err}", sig_out_path.display());
+        return ExitCode::FAILURE;
+    }
+
+    let pub_b64 = base64::engine::general_purpose::STANDARD.encode(pair.public_key().as_ref());
+    if let Err(err) = load_verified_local_catalog_b64_key(catalog_path, sig_out_path, &pub_b64) {
+        eprintln!("Self-verification failed after signing: {err}");
+        return ExitCode::FAILURE;
+    }
+
+    println!(
+        "Signed {} (v{}, {} advisories) -> {}",
+        catalog_path.display(),
+        parsed.catalog_version,
+        parsed.advisories.len(),
+        sig_out_path.display()
+    );
+    println!("Public key (base64): {pub_b64}");
+    ExitCode::SUCCESS
+}
+
+fn run_verify(catalog_path: &Path, sig_path: &Path, pubkey_b64: &str) -> ExitCode {
+    match load_verified_local_catalog_b64_key(catalog_path, sig_path, pubkey_b64) {
+        Ok(catalog) => {
+            println!(
+                "VERIFIED {} (v{}, {} advisories)",
+                catalog_path.display(),
+                catalog.catalog_version,
+                catalog.advisories.len()
+            );
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("VERIFICATION FAILED: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
