@@ -329,7 +329,7 @@ jobs:
           if ("${{ matrix.build_installers }}" -eq "true") {
             New-Item -ItemType Directory -Force -Path "target\release" | Out-Null
             Copy-Item -Force $exePath "target\release\yubikey-gen.exe"
-            cargo packager --release --formats "nsis,wix"
+            cargo packager --config Packager.toml --formats "nsis,wix" --verbose
             if ($LASTEXITCODE -ne 0) { throw "cargo packager exited with code $LASTEXITCODE" }
             $installers = Get-ChildItem -Path "target\packager" -Recurse -File | Where-Object { $_.Extension -in ".exe", ".msi" }
             if ($installers.Count -eq 0) { throw "No .exe or .msi installers were generated under target\packager" }
