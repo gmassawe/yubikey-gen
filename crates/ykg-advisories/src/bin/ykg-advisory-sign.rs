@@ -2,17 +2,20 @@
 //! `config/advisories/catalog.json` used by YubiKey Gen and GitHub Actions.
 //!
 //! Security notes:
+//! - Uses audited pure-Rust `ed25519-dalek` v3 (with `curve25519-dalek` 5.1+) and automatic secret key zeroization.
 //! - Private keys are read exclusively from the `ADVISORY_SIGNING_KEY_PKCS8_B64` environment
 //!   variable (never from CLI argv) and wrapped in zeroizing memory.
 //! - Every signed catalog is validated against `AdvisoryCatalog` schema and self-verified.
 
 use base64::Engine;
-use ring::rand::SystemRandom;
-use ring::signature::{Ed25519KeyPair, KeyPair};
+use ed25519_dalek::pkcs8::{DecodePrivateKey, EncodePrivateKey};
+use ed25519_dalek::{Signer, SigningKey};
+use rand::RngCore;
 use std::path::Path;
 use std::process::ExitCode;
 use ykg_advisories::{AdvisoryCatalog, load_verified_local_catalog_b64_key};
 use ykg_core::SecretText;
+use zeroize::Zeroize;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -50,23 +53,21 @@ fn main() -> ExitCode {
 }
 
 fn run_keygen() -> ExitCode {
-    let rng = SystemRandom::new();
-    let pkcs8 = match Ed25519KeyPair::generate_pkcs8(&rng) {
+    let mut seed = [0u8; 32];
+    rand::rng().fill_bytes(&mut seed);
+    let signing_key = SigningKey::from_bytes(&seed);
+    seed.zeroize();
+
+    let pkcs8 = match signing_key.to_pkcs8_der() {
         Ok(doc) => doc,
         Err(err) => {
-            eprintln!("Failed generating Ed25519 keypair: {err}");
+            eprintln!("Failed encoding Ed25519 PKCS#8 private key: {err}");
             return ExitCode::FAILURE;
         }
     };
-    let pair = match Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()) {
-        Ok(p) => p,
-        Err(err) => {
-            eprintln!("Failed loading generated Ed25519 keypair: {err}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let priv_b64 = base64::engine::general_purpose::STANDARD.encode(pkcs8.as_ref());
-    let pub_b64 = base64::engine::general_purpose::STANDARD.encode(pair.public_key().as_ref());
+    let priv_b64 = base64::engine::general_purpose::STANDARD.encode(pkcs8.as_bytes());
+    let pub_b64 =
+        base64::engine::general_purpose::STANDARD.encode(signing_key.verifying_key().to_bytes());
     println!("ADVISORY_SIGNING_KEY_PKCS8_B64={priv_b64}");
     println!("ADVISORY_PUBLIC_KEY_B64={pub_b64}");
     eprintln!(
@@ -87,7 +88,7 @@ fn run_sign(catalog_path: &Path, sig_out_path: &Path) -> ExitCode {
         }
     };
 
-    let pkcs8_bytes =
+    let mut pkcs8_bytes =
         match base64::engine::general_purpose::STANDARD.decode(key_env.expose_secret().trim()) {
             Ok(b) => b,
             Err(err) => {
@@ -96,9 +97,13 @@ fn run_sign(catalog_path: &Path, sig_out_path: &Path) -> ExitCode {
             }
         };
 
-    let pair = match Ed25519KeyPair::from_pkcs8(&pkcs8_bytes) {
-        Ok(p) => p,
+    let signing_key = match SigningKey::from_pkcs8_der(&pkcs8_bytes) {
+        Ok(k) => {
+            pkcs8_bytes.zeroize();
+            k
+        }
         Err(err) => {
+            pkcs8_bytes.zeroize();
             eprintln!("Invalid PKCS#8 Ed25519 private key: {err}");
             return ExitCode::FAILURE;
         }
@@ -120,14 +125,15 @@ fn run_sign(catalog_path: &Path, sig_out_path: &Path) -> ExitCode {
         }
     };
 
-    let sig = pair.sign(&payload);
-    let sig_b64 = base64::engine::general_purpose::STANDARD.encode(sig.as_ref());
+    let sig = signing_key.sign(&payload);
+    let sig_b64 = base64::engine::general_purpose::STANDARD.encode(sig.to_bytes());
     if let Err(err) = std::fs::write(sig_out_path, format!("{sig_b64}\n")) {
         eprintln!("Failed writing signature {}: {err}", sig_out_path.display());
         return ExitCode::FAILURE;
     }
 
-    let pub_b64 = base64::engine::general_purpose::STANDARD.encode(pair.public_key().as_ref());
+    let pub_b64 =
+        base64::engine::general_purpose::STANDARD.encode(signing_key.verifying_key().to_bytes());
     if let Err(err) = load_verified_local_catalog_b64_key(catalog_path, sig_out_path, &pub_b64) {
         eprintln!("Self-verification failed after signing: {err}");
         return ExitCode::FAILURE;

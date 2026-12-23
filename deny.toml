@@ -7,7 +7,10 @@ no-default-features = false
 [advisories]
 version = 2
 yanked = "warn"
-ignore = []
+ignore = [
+    # Transitive unmaintained macro crate from upstream iced/wgpu (no security vulnerability).
+    "RUSTSEC-2024-0436",
+]
 
 [licenses]
 version = 2
@@ -24,14 +27,11 @@ allow = [
     "MPL-2.0",
     "BSL-1.0",
     "CC0-1.0",
-    "OpenSSL",
+    "0BSD",
+    "Unlicense",
+    "NCSA",
     "CDLA-Permissive-2.0",
 ]
-
-[[licenses.clarify]]
-name = "ring"
-expression = "MIT AND ISC AND OpenSSL"
-license-files = [{ path = "LICENSE", hash = 0xbd0eed23 }]
 
 [bans]
 multiple-versions = "allow"

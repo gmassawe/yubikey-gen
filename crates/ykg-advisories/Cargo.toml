@@ -11,8 +11,10 @@ workspace = true
 [dependencies]
 base64.workspace = true
 chrono.workspace = true
-ring.workspace = true
+ed25519-dalek.workspace = true
+rand.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ykg-core.workspace = true
+zeroize.workspace = true

@@ -8,7 +8,7 @@ pub use updater::{
 
 use base64::Engine;
 use chrono::{DateTime, Duration, Utc};
-use ring::signature::{ED25519, UnparsedPublicKey};
+use ed25519_dalek::{Signature, VerifyingKey};
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -221,7 +221,7 @@ pub fn match_advisories_for_device(
 }
 
 /// Verifies a detached Ed25519 signature over a downloaded advisory catalog JSON payload
-/// before accepting any external advisory update.
+/// using strict non-malleable Ed25519 verification before accepting any external update.
 pub fn verify_signed_advisory_update(
     payload_json: &[u8],
     signature_b64: &str,
@@ -231,10 +231,22 @@ pub fn verify_signed_advisory_update(
         .decode(signature_b64.trim())
         .map_err(|e| YkgError::Security(format!("Malformed advisory signature base64: {e}")))?;
 
-    let verifier = UnparsedPublicKey::new(&ED25519, trusted_public_key_bytes);
-    verifier.verify(payload_json, &sig_bytes).map_err(|_| {
-        YkgError::Security("Advisory catalog cryptographic signature verification failed.".into())
+    let pk_arr: [u8; 32] = trusted_public_key_bytes.try_into().map_err(|_| {
+        YkgError::Security("Invalid Ed25519 public key length (expected 32 bytes).".into())
     })?;
+    let verifying_key = VerifyingKey::from_bytes(&pk_arr)
+        .map_err(|_| YkgError::Security("Invalid Ed25519 public key encoding.".into()))?;
+    let signature = Signature::from_slice(&sig_bytes).map_err(|_| {
+        YkgError::Security("Invalid Ed25519 signature length (expected 64 bytes).".into())
+    })?;
+
+    verifying_key
+        .verify_strict(payload_json, &signature)
+        .map_err(|_| {
+            YkgError::Security(
+                "Advisory catalog cryptographic signature verification failed.".into(),
+            )
+        })?;
 
     let catalog: AdvisoryCatalog = serde_json::from_slice(payload_json)
         .map_err(|e| YkgError::Configuration(format!("Invalid advisory catalog JSON: {e}")))?;
@@ -244,9 +256,10 @@ pub fn verify_signed_advisory_update(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ring::rand::SystemRandom;
-    use ring::signature::{Ed25519KeyPair, KeyPair};
+    use ed25519_dalek::{Signer, SigningKey};
+    use rand::RngCore;
     use ykg_core::{DeviceSource, YubiKeyApp};
+    use zeroize::Zeroize;
 
     #[test]
     fn bundled_catalog_json_parses_and_has_valid_schema() {
@@ -298,35 +311,22 @@ mod tests {
 
     #[test]
     fn verifies_signed_catalog_and_rejects_tampering() {
-        let rng = SystemRandom::new();
-        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng);
-        assert!(pkcs8.is_ok());
-        if let Ok(doc) = pkcs8 {
-            let kp = Ed25519KeyPair::from_pkcs8(doc.as_ref());
-            assert!(kp.is_ok());
-            if let Ok(pair) = kp {
-                let catalog = bundled_advisory_catalog();
-                let payload = serde_json::to_vec(&catalog);
-                assert!(payload.is_ok());
-                if let Ok(bytes) = payload {
-                    let sig = pair.sign(&bytes);
-                    let sig_b64 = base64::engine::general_purpose::STANDARD.encode(sig.as_ref());
-                    assert!(
-                        verify_signed_advisory_update(&bytes, &sig_b64, pair.public_key().as_ref())
-                            .is_ok()
-                    );
-                    let mut tampered = bytes.clone();
-                    tampered.push(b' ');
-                    assert!(
-                        verify_signed_advisory_update(
-                            &tampered,
-                            &sig_b64,
-                            pair.public_key().as_ref()
-                        )
-                        .is_err()
-                    );
-                }
-            }
+        let mut seed = [0u8; 32];
+        rand::rng().fill_bytes(&mut seed);
+        let signing_key = SigningKey::from_bytes(&seed);
+        seed.zeroize();
+        let pub_bytes = signing_key.verifying_key().to_bytes();
+
+        let catalog = bundled_advisory_catalog();
+        let payload = serde_json::to_vec(&catalog);
+        assert!(payload.is_ok());
+        if let Ok(bytes) = payload {
+            let sig = signing_key.sign(&bytes);
+            let sig_b64 = base64::engine::general_purpose::STANDARD.encode(sig.to_bytes());
+            assert!(verify_signed_advisory_update(&bytes, &sig_b64, &pub_bytes).is_ok());
+            let mut tampered = bytes.clone();
+            tampered.push(b' ');
+            assert!(verify_signed_advisory_update(&tampered, &sig_b64, &pub_bytes).is_err());
         }
     }
 }

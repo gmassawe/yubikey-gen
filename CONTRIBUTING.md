@@ -23,7 +23,8 @@ Thank you for your interest in contributing to **YubiKey Gen**.
 ## Engineering and Security Rules
 
 1. Use **YubiKey Gen** as the official application name in UI, docs, and metadata.
-2. Never log, serialize, or persist PINs, PUKs, Admin PINs, management keys, OTP seeds, or private keys. Clear UI secret buffers immediately after use.
+2. Research and vet every security-critical or cryptographic dependency before adding it (verify active maintenance, security audit history, RustSec advisories, and licensing from authoritative sources). Do not introduce unmaintained or risky cryptographic crates.
+3. Never log, serialize, or persist PINs, PUKs, Admin PINs, management keys, OTP seeds, or private keys. Clear UI secret buffers immediately after use.
 3. Never pass secrets via command-line arguments and never invoke shell wrappers (`sh -c`, `cmd /c`).
 4. Never auto-retry failed PIN or PUK operations.
 5. Do not add `unsafe` blocks, `.unwrap()`, `.expect()`, or `panic!()` in production code.

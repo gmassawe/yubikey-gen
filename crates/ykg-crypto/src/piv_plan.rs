@@ -1,6 +1,6 @@
 use base64::Engine;
-use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use ykg_core::{CryptoAlgorithm, Result, YkgError, validation::validate_safe_label};
 
 /// Validated PIV Certificate Signing Request (CSR) and certificate import plan.
@@ -166,9 +166,8 @@ pub fn inspect_public_pem(pem_text: &str) -> Result<PemInspectionResult> {
         .decode(&b64_body)
         .map_err(|e| YkgError::Validation(format!("Invalid PEM base64 encoding: {e}")))?;
 
-    let hash = digest(&SHA256, &der);
+    let hash = Sha256::digest(&der);
     let fp = hash
-        .as_ref()
         .iter()
         .map(|b| format!("{b:02X}"))
         .collect::<Vec<_>>()
