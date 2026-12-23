@@ -79,15 +79,35 @@ Priority: optional
 Architecture: ${ARCH_DEB}
 Maintainer: George Massawe <https://github.com/gmassawe/yubikey-gen>
 Homepage: https://github.com/gmassawe/yubikey-gen
-Depends: libc6, libgcc-s1, libxkbcommon0
+Depends: libc6 (>= 2.39), libgcc-s1, libxkbcommon0
 Recommends: xdg-desktop-portal, pcscd, gnupg, openssh-client, yubikey-manager
 Description: YubiKey setup and configuration tool
- Local-first desktop application for guided YubiKey provisioning,
- hardware capability inspection, cryptographic policy evaluation,
- security advisory matching, and post-quantum readiness assessment.
+ Cross-platform desktop application for guided YubiKey setup,
+ hardware inspection, policy checks, security advisory matching,
+ and post-quantum readiness review.
  Independent open-source project not affiliated with Yubico AB.
 EOF
-  chmod 0755 "$STAGE/DEBIAN"
+  cat > "$STAGE/DEBIAN/postinst" <<'EOF'
+#!/bin/sh
+set -e
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database -q /usr/share/applications || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+  gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+fi
+EOF
+  cat > "$STAGE/DEBIAN/postrm" <<'EOF'
+#!/bin/sh
+set -e
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database -q /usr/share/applications || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+  gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+fi
+EOF
+  chmod 0755 "$STAGE/DEBIAN" "$STAGE/DEBIAN/postinst" "$STAGE/DEBIAN/postrm"
   chmod 0644 "$STAGE/DEBIAN/control"
   dpkg-deb --root-owner-group --build "$STAGE" "$OUT_DIR/yubikey-gen_${VERSION}_${ARCH_DEB}.deb"
 fi

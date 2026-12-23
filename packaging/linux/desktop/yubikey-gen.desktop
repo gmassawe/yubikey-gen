@@ -2,7 +2,7 @@
 Type=Application
 Version=1.0
 Name=YubiKey Gen
-GenericName=YubiKey Provisioning & Security Manager
+GenericName=YubiKey Setup Tool
 Comment=YubiKey setup and configuration tool
 Exec=yubikey-gen
 Icon=yubikey-gen

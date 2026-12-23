@@ -34,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: ubuntu-latest
+          - runner: ubuntu-24.04
             arch: x86_64
             target: x86_64-unknown-linux-gnu
             deb_arch: amd64
@@ -100,6 +100,14 @@ jobs:
           # Standalone non-destructive startup verification (including ephemeral zero-write mode)
           "${BIN_PATH}" --version
           "${BIN_PATH}" --ephemeral --health-check
+
+          # Verify maximum required glibc version stays compatible with Ubuntu 24.04 LTS (<= 2.39)
+          MAX_GLIBC="$(readelf -V "${BIN_PATH}" | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/GLIBC_//' | sort -V | tail -n 1)"
+          echo "Max required GLIBC version: ${MAX_GLIBC}"
+          if [ "$(printf '%s\n2.39\n' "${MAX_GLIBC}" | sort -V | tail -n 1)" != "2.39" ]; then
+            echo "FAIL: binary requires GLIBC_${MAX_GLIBC} (> 2.39), which breaks Ubuntu 24.04 LTS compatibility." >&2
+            exit 1
+          fi
 
           # 1. Portable Linux .tar.gz archive (works standalone or via ./install.sh)
           cp "${BIN_PATH}" "${STAGE}/yubikey-gen"
