@@ -116,6 +116,7 @@ jobs:
           # 2. Native Debian/Ubuntu .deb package
           VERSION="${VERSION}" ARCH_DEB="${{ matrix.deb_arch }}" BIN_PATH="${BIN_PATH}" \
             OUT_DIR="dist/assets" bash scripts/package-linux.sh --deb-only --skip-build
+          rm -f dist/assets/SHA256SUMS-linux.txt
           DEB_PATH="$(ls dist/assets/yubikey-gen_${VERSION}_${{ matrix.deb_arch }}.deb)"
           bash tests/packaging/validate_linux_install.sh "${BIN_PATH}" "${DEB_PATH}"
 
@@ -125,9 +126,8 @@ jobs:
           cargo generate-rpm -p apps/desktop --arch "${{ matrix.rpm_arch }}"
           cp target/generate-rpm/*.rpm dist/assets/
 
-          # 4. Arch PKGBUILD and dependency SBOM (emitted once from x86_64)
+          # 4. Dependency SBOM (emitted once from x86_64; Arch PKGBUILD lives in packaging/linux/arch/)
           if [ "${{ matrix.include_common }}" = "true" ]; then
-            cp packaging/linux/arch/PKGBUILD dist/assets/PKGBUILD
             cargo metadata --format-version 1 --locked > "dist/assets/yubikey-gen_${VERSION}_sbom-metadata.json"
           fi
 
@@ -358,7 +358,7 @@ jobs:
       - name: Generate SHA-256 checksums
         working-directory: artifacts
         run: |
-          rm -f SHA256SUMS.txt
+          rm -f SHA256SUMS.txt SHA256SUMS-linux.txt
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
@@ -371,7 +371,7 @@ jobs:
           body: |
             ### Downloads by Platform
 
-            - **Linux (`x86_64` & `arm64`)**: Native `.deb` (Debian/Ubuntu), `.rpm` (Fedora/RHEL/openSUSE), portable `.tar.gz` (includes non-root `install.sh` / `uninstall.sh`), and Arch `PKGBUILD`.
+            - **Linux (`x86_64` & `arm64`)**: Native `.deb` (Debian/Ubuntu), `.rpm` (Fedora/RHEL/openSUSE), and portable `.tar.gz` (includes non-root `install.sh` / `uninstall.sh`). Arch Linux users can build from `packaging/linux/arch/PKGBUILD` in the repository.
             - **macOS (Apple Silicon & Intel)**: Single Universal `YubiKey-Gen_*_macOS_universal.dmg` and portable `.tar.gz`.
             - **Windows (`x86_64` & `arm64`)**: Portable `.zip` (includes per-user `install.ps1` / `uninstall.ps1`) plus native `x86_64` NSIS `.exe` and WiX `.msi` installers.
 
