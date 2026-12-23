@@ -5,7 +5,7 @@ all-features = false
 no-default-features = false
 
 [advisories]
-version = 2
+unmaintained = "workspace"
 yanked = "warn"
 ignore = [
     # Transitive unmaintained macro crate from upstream iced/wgpu (no security vulnerability).
@@ -13,7 +13,6 @@ ignore = [
 ]
 
 [licenses]
-version = 2
 confidence-threshold = 0.8
 allow = [
     "MIT",
