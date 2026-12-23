@@ -311,26 +311,6 @@ pub fn copyable_code_block<'a>(
     col.into()
 }
 
-/// Progressive disclosure button for revealing technical or expert-level details on demand.
-pub fn disclosure_toggle<'a>(
-    t: ThemeTokens,
-    label_closed: &str,
-    label_open: &str,
-    expanded: bool,
-    on_toggle: Message,
-) -> Element<'a, Message> {
-    let label = if expanded {
-        format!("- {label_open}")
-    } else {
-        format!("+ {label_closed}")
-    };
-    button(text(label).font(FONT_UI_MEDIUM).size(TEXT_SUPPORTING))
-        .padding([6, 10])
-        .style(text_button_style(t))
-        .on_press(on_toggle)
-        .into()
-}
-
 /// Flat hairline slot row (replaces nested elevated cards inside cards).
 pub fn slot_list_row<'a>(
     t: ThemeTokens,

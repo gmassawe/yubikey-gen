@@ -3,7 +3,7 @@
 
 use crate::state::{AppTab, Message, NavPage, SecurityTab, YubiKeyGenApp};
 use crate::ui::components::{
-    copyable_value_row, disclosure_toggle, divider, empty_state, metric_value, page_header,
+    copyable_value_row, divider, empty_state, metric_value, mono_badge, page_header,
     section_heading, slot_list_row, status_tag,
 };
 use crate::ui::theme::{
@@ -201,8 +201,182 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
     }
     let slots_panel = container(slots_col)
         .padding(16)
-        .width(Length::FillPortion(6))
+        .width(Length::Fill)
         .style(surface_panel_style(t));
+
+    // Left column bottom: Hardware & applications summary (balances vertical weight with right column)
+    let caps = resolve_capabilities(dev);
+    let ifaces_str = dev
+        .enabled_interfaces
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+
+    let mut app_badges = iced::widget::Row::new()
+        .spacing(6)
+        .align_y(Alignment::Center);
+    if dev.enabled_apps.is_empty() {
+        app_badges = app_badges.push(
+            text("None detected")
+                .size(TEXT_SUPPORTING)
+                .color(t.text_muted),
+        );
+    } else {
+        for app_item in &dev.enabled_apps {
+            app_badges = app_badges.push(mono_badge(t, app_item.to_string()));
+        }
+    }
+
+    let mut hardware_col = Column::new()
+        .spacing(SPACE_XS)
+        .push(
+            row![
+                section_heading(t, "Hardware and applications", None),
+                Space::new().width(Length::Fill),
+                button(
+                    text(if app.show_technical_details {
+                        "Less details"
+                    } else {
+                        "More details"
+                    })
+                    .font(FONT_UI_MEDIUM)
+                    .size(TEXT_SUPPORTING)
+                )
+                .padding([4, 10])
+                .style(text_button_style(t))
+                .on_press(Message::ToggleTechnicalDetails),
+            ]
+            .align_y(Alignment::Center),
+        )
+        .push(copyable_value_row(
+            t,
+            "Serial number",
+            &dev.serial,
+            "Serial number",
+        ))
+        .push(divider(t))
+        .push(
+            row![
+                text("Enabled applications")
+                    .font(FONT_UI_MEDIUM)
+                    .size(TEXT_CAPTION)
+                    .color(t.text_muted),
+                Space::new().width(Length::Fill),
+                app_badges,
+            ]
+            .spacing(SPACE_SM)
+            .align_y(Alignment::Center),
+        )
+        .push(divider(t))
+        .push(
+            row![
+                text("Interfaces")
+                    .font(FONT_UI_MEDIUM)
+                    .size(TEXT_CAPTION)
+                    .color(t.text_muted),
+                Space::new().width(Length::Fill),
+                text(if ifaces_str.is_empty() {
+                    "USB".to_string()
+                } else {
+                    ifaces_str
+                })
+                .size(TEXT_SUPPORTING)
+                .color(t.text_secondary),
+            ]
+            .spacing(SPACE_SM)
+            .align_y(Alignment::Center),
+        );
+
+    if let Some(pgp) = &dev.openpgp {
+        let retry_summary = format!(
+            "User {} / Admin {}",
+            pgp.pin_retries.user_retries,
+            pgp.pin_retries
+                .admin_or_puk_retries
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "-".into())
+        );
+        let retry_tone = if pgp.pin_retries.user_retries <= 1 {
+            SemanticTone::Error
+        } else if pgp.pin_retries.user_retries == 2 {
+            SemanticTone::Warning
+        } else {
+            SemanticTone::Success
+        };
+        hardware_col = hardware_col.push(divider(t)).push(
+            row![
+                text("OpenPGP PIN retries")
+                    .font(FONT_UI_MEDIUM)
+                    .size(TEXT_CAPTION)
+                    .color(t.text_muted),
+                Space::new().width(Length::Fill),
+                status_tag(t, retry_summary, retry_tone),
+            ]
+            .spacing(SPACE_SM)
+            .align_y(Alignment::Center),
+        );
+    }
+
+    if app.show_technical_details {
+        hardware_col = hardware_col
+            .push(divider(t))
+            .push(copyable_value_row(
+                t,
+                "Firmware version",
+                dev.firmware.to_string(),
+                "Firmware version",
+            ))
+            .push(
+                text(format!(
+                    "OpenPGP KDF: {}  |  PIV AES-256 mgmt key: {}  |  FIDO2 passkey slots: {}",
+                    yes_no(caps.openpgp_kdf_supported),
+                    yes_no(caps.piv_aes_mgmt_key_supported),
+                    caps.fido2_max_resident_credentials
+                ))
+                .size(TEXT_CAPTION)
+                .color(t.text_muted),
+            );
+    }
+
+    if app.devices.len() > 1 {
+        hardware_col = hardware_col.push(divider(t)).push(
+            text("Connected YubiKeys")
+                .font(FONT_UI_SEMIBOLD)
+                .size(TEXT_CAPTION)
+                .color(t.text_muted),
+        );
+        for d in &app.devices {
+            let is_active = app.selected_serial.as_deref() == Some(d.serial.as_str());
+            hardware_col = hardware_col.push(
+                row![
+                    text(format!("{} (#{}, v{})", d.model, d.serial, d.firmware))
+                        .size(TEXT_SUPPORTING)
+                        .color(t.text_primary)
+                        .width(Length::Fill),
+                    button(
+                        text(if is_active { "Selected" } else { "Select" })
+                            .font(FONT_UI_MEDIUM)
+                            .size(TEXT_CAPTION)
+                    )
+                    .padding([4, 10])
+                    .style(secondary_button_style(t))
+                    .on_press(Message::SelectDevice(d.serial.clone())),
+                ]
+                .spacing(SPACE_SM)
+                .align_y(Alignment::Center),
+            );
+        }
+    }
+
+    let hardware_panel = container(hardware_col)
+        .padding(16)
+        .width(Length::Fill)
+        .style(surface_panel_style(t));
+
+    let left_col = column![slots_panel, hardware_panel]
+        .spacing(SPACE_MD)
+        .width(Length::FillPortion(6));
 
     // Right column: Recommended next steps (flat hairline list inside one panel)
     let mut actions_col =
@@ -272,109 +446,10 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
         .width(Length::FillPortion(5))
         .style(surface_panel_style(t));
 
-    // Progressive disclosure: connected devices & raw technical capabilities
-    let mut tech_col = Column::new().spacing(SPACE_SM).push(disclosure_toggle(
-        t,
-        "Show hardware details and connected devices",
-        "Hide hardware details",
-        app.show_technical_details,
-        Message::ToggleTechnicalDetails,
-    ));
-
-    if app.show_technical_details {
-        let caps = resolve_capabilities(dev);
-        let apps_str = dev
-            .enabled_apps
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join(", ");
-        let ifaces_str = dev
-            .enabled_interfaces
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join(", ");
-
-        let mut details = Column::new()
-            .spacing(SPACE_XS)
-            .push(copyable_value_row(
-                t,
-                "Serial number",
-                &dev.serial,
-                "Serial number",
-            ))
-            .push(divider(t))
-            .push(copyable_value_row(
-                t,
-                "Firmware version",
-                dev.firmware.to_string(),
-                "Firmware version",
-            ))
-            .push(divider(t))
-            .push(
-                text(format!(
-                    "Enabled applications: {}  |  Interfaces: {}",
-                    if apps_str.is_empty() { "None" } else { &apps_str },
-                    if ifaces_str.is_empty() { "None" } else { &ifaces_str }
-                ))
-                .size(TEXT_SUPPORTING)
-                .color(t.text_secondary),
-            )
-            .push(
-                text(format!(
-                    "OpenPGP KDF supported: {}  |  PIV AES-256 management key: {}  |  FIDO2 passkey slots: {}",
-                    yes_no(caps.openpgp_kdf_supported),
-                    yes_no(caps.piv_aes_mgmt_key_supported),
-                    caps.fido2_max_resident_credentials
-                ))
-                .size(TEXT_CAPTION)
-                .color(t.text_muted),
-            );
-
-        if app.devices.len() > 1 {
-            details = details.push(divider(t)).push(
-                text("All connected YubiKeys")
-                    .font(FONT_UI_SEMIBOLD)
-                    .size(TEXT_SUPPORTING)
-                    .color(t.text_primary),
-            );
-            for d in &app.devices {
-                let is_active = app.selected_serial.as_deref() == Some(d.serial.as_str());
-                details = details.push(
-                    row![
-                        text(format!("{} (#{}, v{})", d.model, d.serial, d.firmware))
-                            .size(TEXT_SUPPORTING)
-                            .color(t.text_primary)
-                            .width(Length::Fill),
-                        button(
-                            text(if is_active { "Selected" } else { "Select" })
-                                .font(FONT_UI_MEDIUM)
-                                .size(TEXT_CAPTION)
-                        )
-                        .padding([5, 11])
-                        .style(secondary_button_style(t))
-                        .on_press(Message::SelectDevice(d.serial.clone())),
-                    ]
-                    .spacing(SPACE_SM)
-                    .align_y(Alignment::Center),
-                );
-            }
-        }
-
-        tech_col = tech_col.push(
-            container(details)
-                .padding(18)
-                .width(Length::Fill)
-                .style(surface_panel_style(t)),
-        );
-    }
-
     column![
         header,
         summary_strip,
-        row![slots_panel, actions_panel].spacing(SPACE_MD),
-        tech_col,
+        row![left_col, actions_panel].spacing(SPACE_MD),
     ]
     .spacing(SPACE_MD)
     .into()
