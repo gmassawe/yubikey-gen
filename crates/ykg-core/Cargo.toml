@@ -3,6 +3,7 @@ name = "ykg-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "Core domain models, structured errors, secret zeroization, and redaction for YubiKey Gen."
 
 [lints]

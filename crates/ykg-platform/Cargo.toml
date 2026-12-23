@@ -3,6 +3,7 @@ name = "ykg-platform"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "Cross-platform OS diagnostics, tool discovery, and smart card environment checks for YubiKey Gen."
 
 [lints]

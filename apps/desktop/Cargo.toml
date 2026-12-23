@@ -3,6 +3,7 @@ name = "yubikey-gen"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 authors = ["George Massawe"]
 repository = "https://github.com/gmassawe/yubikey-gen"
 description = "YubiKey provisioning and management application."

@@ -3,6 +3,7 @@ name = "ykg-provisioning"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "Two-phase provisioning transaction engine, dry-run planner, and 10-step destructive safety gate for YubiKey Gen."
 
 [lints]
