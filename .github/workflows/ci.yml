@@ -8,6 +8,9 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+permissions:
+  contents: read
+
 jobs:
   fmt-and-clippy:
     name: Format, Clippy, and Boundaries
@@ -69,6 +72,9 @@ jobs:
   security-audit:
     name: Dependency Audit and License Validation
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
     steps:
       - uses: actions/checkout@v4
       - uses: rustsec/audit-check@v2
