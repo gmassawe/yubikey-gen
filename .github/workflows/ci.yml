@@ -82,4 +82,6 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
-          command: check advisories licenses bans
+          command: check
+          arguments: ""
+          command-arguments: advisories licenses bans sources
