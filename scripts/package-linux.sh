@@ -81,7 +81,7 @@ Maintainer: George Massawe <https://github.com/gmassawe/yubikey-gen>
 Homepage: https://github.com/gmassawe/yubikey-gen
 Depends: libc6, libgcc-s1, libxkbcommon0
 Recommends: xdg-desktop-portal, pcscd, gnupg, openssh-client, yubikey-manager
-Description: YubiKey provisioning and management application
+Description: YubiKey setup and configuration tool
  Local-first desktop application for guided YubiKey provisioning,
  hardware capability inspection, cryptographic policy evaluation,
  security advisory matching, and post-quantum readiness assessment.

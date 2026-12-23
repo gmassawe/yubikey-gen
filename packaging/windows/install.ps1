@@ -35,7 +35,7 @@ New-Item -ItemType Directory -Force -Path $StartMenuDir | Out-Null
 $StartShortcut = $WshShell.CreateShortcut((Join-Path $StartMenuDir "YubiKey Gen.lnk"))
 $StartShortcut.TargetPath = $TargetExe
 $StartShortcut.WorkingDirectory = $InstallDir
-$StartShortcut.Description = "YubiKey provisioning and management application"
+$StartShortcut.Description = "YubiKey setup and configuration tool"
 if (Test-Path $IconPath) {
     $StartShortcut.IconLocation = "$IconPath,0"
 }
@@ -46,7 +46,7 @@ if ($DesktopShortcut) {
     $DesktopLnk = $WshShell.CreateShortcut((Join-Path $DesktopDir "YubiKey Gen.lnk"))
     $DesktopLnk.TargetPath = $TargetExe
     $DesktopLnk.WorkingDirectory = $InstallDir
-    $DesktopLnk.Description = "YubiKey provisioning and management application"
+    $DesktopLnk.Description = "YubiKey setup and configuration tool"
     if (Test-Path $IconPath) {
         $DesktopLnk.IconLocation = "$IconPath,0"
     }

@@ -2,7 +2,7 @@
 pkgname=yubikey-gen
 pkgver=0.1.0
 pkgrel=1
-pkgdesc="YubiKey provisioning and management application"
+pkgdesc="YubiKey setup and configuration tool"
 arch=('x86_64' 'aarch64')
 url="https://github.com/gmassawe/yubikey-gen"
 license=('MIT')

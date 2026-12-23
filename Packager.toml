@@ -6,7 +6,7 @@ name = "yubikey-gen"
 product-name = "YubiKey Gen"
 version = "0.1.0"
 identifier = "io.github.gmassawe.yubikey-gen"
-description = "YubiKey provisioning and management application."
+description = "YubiKey setup and configuration tool."
 long-description = """
 YubiKey Gen is a cross-platform, local-first desktop application for guided YubiKey
 provisioning, hardware capability inspection, cryptographic policy evaluation,
