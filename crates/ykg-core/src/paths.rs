@@ -247,8 +247,10 @@ mod tests {
         assert!(!is_verified_app_owned_path(Path::new("/")));
         assert!(!is_verified_app_owned_path(Path::new("/home/user/.gnupg")));
         assert!(!is_verified_app_owned_path(Path::new("./yubikey-gen")));
-        assert!(is_verified_app_owned_path(Path::new(
-            "/home/user/.config/yubikey-gen"
-        )));
+        #[cfg(windows)]
+        let valid_owned = Path::new(r"C:\Users\user\AppData\Roaming\yubikey-gen");
+        #[cfg(not(windows))]
+        let valid_owned = Path::new("/home/user/.config/yubikey-gen");
+        assert!(is_verified_app_owned_path(valid_owned));
     }
 }
