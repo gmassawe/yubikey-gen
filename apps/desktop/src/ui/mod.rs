@@ -144,7 +144,7 @@ impl YubiKeyGenApp {
             status_tag(t, "No YubiKey connected", SemanticTone::Neutral)
         };
 
-        let refresh_label = if self.live_scan_in_flight {
+        let refresh_label = if self.manual_scan_in_flight {
             "Scanning..."
         } else {
             "Refresh"
@@ -161,7 +161,7 @@ impl YubiKeyGenApp {
         )
         .padding([6, 11])
         .style(secondary_button_style(t));
-        if !self.live_scan_in_flight {
+        if !self.manual_scan_in_flight {
             refresh_btn = refresh_btn.on_press(Message::RefreshDevices);
         }
         let refresh_control = with_tooltip(t, refresh_btn, "Refresh connected YubiKeys (Ctrl+R)");

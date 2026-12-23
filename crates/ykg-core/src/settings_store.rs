@@ -26,7 +26,7 @@ impl Default for AppPreferences {
             redact_serial_in_reports: true,
             selected_policy_id: "general-security".into(),
             advisory_feed_url: "https://raw.githubusercontent.com/gmassawe/yubikey-gen/main/config/advisories/catalog.json".into(),
-            hotplug_watch_enabled: true,
+            hotplug_watch_enabled: false,
         }
     }
 }

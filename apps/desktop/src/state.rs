@@ -258,6 +258,7 @@ pub struct YubiKeyGenApp {
     pub backend_mode: BackendMode,
     pub hotplug_watch_enabled: bool,
     pub live_scan_in_flight: bool,
+    pub manual_scan_in_flight: bool,
     pub show_technical_details: bool,
 
     #[cfg(test)]
@@ -448,6 +449,7 @@ impl YubiKeyGenApp {
             backend_mode: initial_backend,
             hotplug_watch_enabled: prefs.hotplug_watch_enabled,
             live_scan_in_flight: false,
+            manual_scan_in_flight: false,
             show_technical_details: false,
             #[cfg(test)]
             mock_provider,
@@ -572,7 +574,7 @@ impl YubiKeyGenApp {
             keyboard::listen().filter_map(map_keyboard_shortcut),
         ];
         if self.backend_mode == BackendMode::LiveHardware && self.hotplug_watch_enabled {
-            subs.push(iced::time::every(Duration::from_secs(3)).map(|_| Message::HotplugTick));
+            subs.push(iced::time::every(Duration::from_secs(8)).map(|_| Message::HotplugTick));
         }
         Subscription::batch(subs)
     }
@@ -707,6 +709,9 @@ impl YubiKeyGenApp {
             return Task::none();
         }
         self.live_scan_in_flight = true;
+        if !is_hotplug {
+            self.manual_scan_in_flight = true;
+        }
         let provider = self.system_provider.clone();
         Task::perform(
             async move {
@@ -723,6 +728,7 @@ impl YubiKeyGenApp {
 
     fn apply_live_scan_results(&mut self, is_hotplug: bool, discovered: Vec<YubiKeyDevice>) {
         self.live_scan_in_flight = false;
+        self.manual_scan_in_flight = false;
         if self.backend_mode != BackendMode::LiveHardware {
             return;
         }

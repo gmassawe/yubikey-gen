@@ -83,6 +83,13 @@ fn main() -> ExitCode {
         .try_init();
 
     let app_icon = window::icon::from_rgba(icons::WINDOW_ICON_RGBA_64.to_vec(), 64, 64).ok();
+    #[cfg(target_os = "linux")]
+    let platform_specific = window::settings::PlatformSpecific {
+        application_id: String::from("yubikey-gen"),
+        ..Default::default()
+    };
+    #[cfg(not(target_os = "linux"))]
+    let platform_specific = window::settings::PlatformSpecific::default();
 
     let result = iced::application(
         move || YubiKeyGenApp::boot(ephemeral),
@@ -103,6 +110,7 @@ fn main() -> ExitCode {
         size: Size::new(1280.0, 820.0),
         min_size: Some(Size::new(920.0, 620.0)),
         icon: app_icon,
+        platform_specific,
         ..window::Settings::default()
     })
     .centered()

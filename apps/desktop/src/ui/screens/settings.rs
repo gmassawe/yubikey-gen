@@ -52,7 +52,7 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
             settings_row(
                 t,
                 "Watch for USB YubiKey changes",
-                "Automatically detect when YubiKeys are connected or disconnected.",
+                "Optional background poll every 8 seconds. Leave off to scan at startup and with Refresh (Ctrl+R) only, avoiding smart-card reader contention.",
                 toggler(app.hotplug_watch_enabled)
                     .style(toggler_style(t))
                     .on_toggle(Message::ToggleHotplugWatch)
