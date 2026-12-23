@@ -145,6 +145,7 @@ pub enum Message {
     HotplugTick,
     LiveScanCompleted {
         is_hotplug: bool,
+        announce: bool,
         devices: Vec<YubiKeyDevice>,
     },
     DiagnosticsLoaded(PlatformDiagnostics),
@@ -557,11 +558,11 @@ impl YubiKeyGenApp {
         if _start_in_demo {
             app.refresh_mock_devices();
         } else {
-            startup_tasks.push(app.spawn_live_scan(false));
+            startup_tasks.push(app.spawn_live_scan(false, false));
         }
         #[cfg(not(test))]
         {
-            startup_tasks.push(app.spawn_live_scan(false));
+            startup_tasks.push(app.spawn_live_scan(false, false));
         }
         app.recompute_report_preview(ReportFormat::Markdown);
         (app, Task::batch(startup_tasks))
@@ -704,7 +705,7 @@ impl YubiKeyGenApp {
         }
     }
 
-    fn spawn_live_scan(&mut self, is_hotplug: bool) -> Task<Message> {
+    fn spawn_live_scan(&mut self, is_hotplug: bool, announce: bool) -> Task<Message> {
         if self.live_scan_in_flight {
             return Task::none();
         }
@@ -721,12 +722,18 @@ impl YubiKeyGenApp {
             },
             move |devices| Message::LiveScanCompleted {
                 is_hotplug,
+                announce,
                 devices,
             },
         )
     }
 
-    fn apply_live_scan_results(&mut self, is_hotplug: bool, discovered: Vec<YubiKeyDevice>) {
+    fn apply_live_scan_results(
+        &mut self,
+        is_hotplug: bool,
+        announce: bool,
+        discovered: Vec<YubiKeyDevice>,
+    ) {
         self.live_scan_in_flight = false;
         self.manual_scan_in_flight = false;
         if self.backend_mode != BackendMode::LiveHardware {
@@ -771,7 +778,7 @@ impl YubiKeyGenApp {
                 format!("Detected {} connected YubiKey(s).", self.devices.len()),
             ),
         );
-        if !is_hotplug {
+        if announce {
             self.status_notice = if self.devices.is_empty() {
                 Some((
                     false,
@@ -794,7 +801,7 @@ impl YubiKeyGenApp {
                 self.recompute_report_preview(self.report_preview_format);
                 Task::none()
             }
-            BackendMode::LiveHardware => self.spawn_live_scan(false),
+            BackendMode::LiveHardware => self.spawn_live_scan(false, true),
         }
     }
 
@@ -967,14 +974,15 @@ impl YubiKeyGenApp {
             }
             Message::HotplugTick => {
                 if self.backend_mode == BackendMode::LiveHardware {
-                    return self.spawn_live_scan(true);
+                    return self.spawn_live_scan(true, false);
                 }
             }
             Message::LiveScanCompleted {
                 is_hotplug,
+                announce,
                 devices,
             } => {
-                self.apply_live_scan_results(is_hotplug, devices);
+                self.apply_live_scan_results(is_hotplug, announce, devices);
             }
             Message::DiagnosticsLoaded(diag) => {
                 self.diagnostics = diag;

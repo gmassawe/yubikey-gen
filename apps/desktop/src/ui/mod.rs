@@ -10,7 +10,7 @@ use crate::state::{AppTab, Message, NavPage, ProfilesReportsTab, SecurityTab, Yu
 use crate::ui::components::{divider, status_banner, status_dot, status_tag, with_tooltip};
 use crate::ui::theme::{
     FONT_MONO, FONT_UI_MEDIUM, FONT_UI_SEMIBOLD, ICON_BRAND, ICON_NAV, ICON_SM, MAX_FORM_WIDTH,
-    SIDEBAR_WIDTH, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, SemanticTone, TEXT_BODY, TEXT_CAPTION,
+    SIDEBAR_WIDTH, SPACE_MD, SPACE_SM, SPACE_XS, SemanticTone, TEXT_BODY, TEXT_CAPTION,
     TEXT_SECTION, TEXT_SUBSECTION, TEXT_SUPPORTING, banner_style, canvas_style, checkbox_style,
     chrome_surface_style, destructive_button_style, icon_toggle_style, input_style, nav_item_style,
     pick_list_style, scrollable_style, secondary_button_style, tab_button_style,
@@ -44,8 +44,8 @@ impl YubiKeyGenApp {
         };
 
         let mut content_col = Column::new()
-            .spacing(SPACE_LG)
-            .padding([24, 28])
+            .spacing(SPACE_MD)
+            .padding([20, 24])
             .width(Length::Fill);
 
         if let Some((is_err, msg)) = &self.status_notice {

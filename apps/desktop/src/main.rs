@@ -107,7 +107,7 @@ fn main() -> ExitCode {
     .font(FONT_FIRACODE_MEDIUM)
     .default_font(ui::theme::FONT_UI)
     .window(window::Settings {
-        size: Size::new(1280.0, 820.0),
+        size: Size::new(1380.0, 880.0),
         min_size: Some(Size::new(920.0, 620.0)),
         icon: app_icon,
         platform_specific,

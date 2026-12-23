@@ -164,7 +164,7 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
         ]
         .spacing(SPACE_LG),
     )
-    .padding(20)
+    .padding(16)
     .width(Length::Fill)
     .style(surface_panel_style(t));
 
@@ -200,14 +200,14 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
         }
     }
     let slots_panel = container(slots_col)
-        .padding(20)
+        .padding(16)
         .width(Length::FillPortion(6))
         .style(surface_panel_style(t));
 
     // Right column: Recommended next steps (flat hairline list inside one panel)
     let mut actions_col =
         Column::new()
-            .spacing(SPACE_SM)
+            .spacing(SPACE_XS)
             .push(section_heading(t, "Recommended next steps", None));
     if app.matched_advisories.is_empty() {
         actions_col = actions_col.push(
@@ -240,7 +240,7 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
                         .size(TEXT_SUPPORTING)
                         .color(t.text_secondary),
                 ]
-                .spacing(6),
+                .spacing(4),
             );
         }
     }
@@ -268,7 +268,7 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
         .spacing(SPACE_XS),
     );
     let actions_panel = container(actions_col)
-        .padding(20)
+        .padding(16)
         .width(Length::FillPortion(5))
         .style(surface_panel_style(t));
 
@@ -376,7 +376,7 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
         row![slots_panel, actions_panel].spacing(SPACE_MD),
         tech_col,
     ]
-    .spacing(SPACE_LG)
+    .spacing(SPACE_MD)
     .into()
 }
 
