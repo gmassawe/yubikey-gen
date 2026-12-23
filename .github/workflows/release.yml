@@ -311,8 +311,11 @@ jobs:
           $name = "yubikey-gen_${version}_Windows_${{ matrix.arch }}"
           $stage = "dist\$name"
 
-          & $exePath --version
-          & $exePath --ephemeral --health-check
+          # Wait explicitly for GUI-subsystem executable checks and verify zero exit codes
+          $verProc = Start-Process -FilePath $exePath -ArgumentList "--version" -Wait -PassThru
+          if ($verProc.ExitCode -ne 0) { throw "yubikey-gen --version exited with code $($verProc.ExitCode)" }
+          $hcProc = Start-Process -FilePath $exePath -ArgumentList "--ephemeral", "--health-check" -Wait -PassThru
+          if ($hcProc.ExitCode -ne 0) { throw "yubikey-gen --ephemeral --health-check exited with code $($hcProc.ExitCode)" }
 
           # 1. Portable Windows .zip archive (run directly or install per-user via install.ps1)
           New-Item -ItemType Directory -Force -Path $stage, "dist\assets" | Out-Null
@@ -326,9 +329,13 @@ jobs:
           if ("${{ matrix.build_installers }}" -eq "true") {
             New-Item -ItemType Directory -Force -Path "target\release" | Out-Null
             Copy-Item -Force $exePath "target\release\yubikey-gen.exe"
-            cargo packager --release --formats nsis,wix
-            Copy-Item "target\packager\*.exe" "dist\assets\" -ErrorAction SilentlyContinue
-            Copy-Item "target\packager\*.msi" "dist\assets\" -ErrorAction SilentlyContinue
+            cargo packager --release --formats "nsis,wix"
+            if ($LASTEXITCODE -ne 0) { throw "cargo packager exited with code $LASTEXITCODE" }
+            $installers = Get-ChildItem -Path "target\packager" -Recurse -File | Where-Object { $_.Extension -in ".exe", ".msi" }
+            if ($installers.Count -eq 0) { throw "No .exe or .msi installers were generated under target\packager" }
+            foreach ($file in $installers) {
+              Copy-Item $file.FullName "dist\assets\" -Force
+            }
           }
 
       - name: Upload Windows release artifacts

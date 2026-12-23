@@ -8,10 +8,9 @@ version = "0.1.0"
 identifier = "io.github.gmassawe.yubikey-gen"
 description = "YubiKey setup and configuration tool."
 long-description = """
-YubiKey Gen is a cross-platform, local-first desktop application for guided YubiKey
-provisioning, hardware capability inspection, cryptographic policy evaluation,
-security advisory matching, and post-quantum cryptography readiness assessment.
-Independent open-source project not affiliated with Yubico AB.
+YubiKey Gen is a cross-platform desktop application for guided YubiKey setup,
+hardware inspection, policy checks, security advisory matching, and post-quantum
+readiness review. Independent open-source project not affiliated with Yubico AB.
 """
 authors = ["George Massawe"]
 publisher = "George Massawe"
@@ -20,6 +19,7 @@ license-file = "LICENSE"
 copyright = "Copyright (c) 2026 George Massawe"
 category = "Utility"
 out-dir = "target/packager"
+binaries-dir = "target/release"
 # Binaries are pre-built for the active target before invoking cargo-packager so
 # target-specific or Universal builds are never overwritten.
 
@@ -33,7 +33,7 @@ icons = [
 ]
 
 [[binaries]]
-path = "target/release/yubikey-gen"
+path = "yubikey-gen"
 main = true
 
 [deb]
