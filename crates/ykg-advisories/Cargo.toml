@@ -10,7 +10,7 @@ workspace = true
 
 [dependencies]
 base64.workspace = true
-chrono.workspace = true
+time.workspace = true
 ed25519-dalek.workspace = true
 rand.workspace = true
 semver.workspace = true

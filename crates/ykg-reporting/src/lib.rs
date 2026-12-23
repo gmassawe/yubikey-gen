@@ -1,8 +1,8 @@
 //! Sanitized configuration reporting (JSON, Markdown, self-contained HTML)
 //! and redacted local activity logging.
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use ykg_advisories::SecurityAdvisory;
 use ykg_core::{
     ErrorCategory, Result, SlotKeyMetadata, YkgError, YubiKeyApp, YubiKeyDevice,
@@ -21,7 +21,8 @@ pub enum LogLevel {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActivityLogEntry {
-    pub timestamp: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub timestamp: OffsetDateTime,
     pub level: LogLevel,
     pub device_serial: Option<String>,
     pub operation: String,
@@ -43,7 +44,7 @@ impl ActivityLogEntry {
     ) -> Self {
         let raw_detail = detail.into();
         Self {
-            timestamp: Utc::now(),
+            timestamp: OffsetDateTime::now_utc(),
             level,
             device_serial: device_serial.map(|s| sanitize_serial(s, redact_serial)),
             operation: operation.into(),
@@ -59,7 +60,8 @@ impl ActivityLogEntry {
 pub struct SanitizedDeviceReport {
     pub application_name: String,
     pub application_version: String,
-    pub generated_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub generated_at: OffsetDateTime,
     pub serial_redacted: bool,
     pub device_serial: String,
     pub device_model: String,
@@ -121,7 +123,7 @@ pub fn build_sanitized_report(
     SanitizedDeviceReport {
         application_name: "YubiKey Gen".into(),
         application_version: env!("CARGO_PKG_VERSION").into(),
-        generated_at: Utc::now(),
+        generated_at: OffsetDateTime::now_utc(),
         serial_redacted: redact_serial,
         device_serial: display_serial,
         device_model: device.model.to_string(),
@@ -148,7 +150,7 @@ pub fn export_markdown(report: &SanitizedDeviceReport) -> String {
     md.push_str("# YubiKey Gen - Sanitized Device and Security Report\n\n");
     md.push_str(&format!(
         "- **Generated**: {}\n",
-        report.generated_at.format("%Y-%m-%d %H:%M:%S UTC")
+        ykg_core::format_utc_datetime(report.generated_at)
     ));
     md.push_str(&format!("- **Device**: {}\n", report.device_model));
     md.push_str(&format!(
@@ -310,12 +312,7 @@ pub fn export_html(report: &SanitizedDeviceReport) -> String {
 <footer>YubiKey Gen is an independent open-source project and is not affiliated with Yubico AB. Print this page to PDF if archival hardcopy is required.</footer>
 </body>
 </html>"#,
-        generated = escape_html(
-            &report
-                .generated_at
-                .format("%Y-%m-%d %H:%M:%S UTC")
-                .to_string()
-        ),
+        generated = escape_html(&ykg_core::format_utc_datetime(report.generated_at)),
         version = escape_html(&report.application_version),
         model = escape_html(&report.device_model),
         serial = escape_html(&report.device_serial),
@@ -350,8 +347,8 @@ pub fn export_blank_passphrase_sheet_text() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
     use semver::Version;
+    use time::OffsetDateTime;
     use ykg_core::{DeviceSource, YubiKeyModel};
     use ykg_crypto::assess_device_pqc;
 
@@ -374,7 +371,7 @@ mod tests {
             fido2: None,
             oath: None,
             otp: None,
-            inspected_at: Utc::now(),
+            inspected_at: OffsetDateTime::now_utc(),
         };
         let pqc = assess_device_pqc(&dev);
         let report =

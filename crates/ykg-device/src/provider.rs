@@ -1,9 +1,9 @@
 use crate::capabilities::resolve_capabilities;
 use crate::fixtures::default_mock_fleet;
 use crate::system_adapter;
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
+use time::OffsetDateTime;
 use tracing::info;
 use ykg_core::{
     CryptoAlgorithm, KeyOrigin, KeyPurpose, PinPolicy, Result, SecretText, SlotKeyMetadata,
@@ -312,8 +312,13 @@ impl DeviceProvider for MockDeviceProvider {
                         ),
                     });
                 }
-                let now = Utc::now();
-                let new_fp = format!("MOCK-{}-{}-{:08X}", app, slot_id, now.timestamp() as u32);
+                let now = OffsetDateTime::now_utc();
+                let new_fp = format!(
+                    "MOCK-{}-{}-{:08X}",
+                    app,
+                    slot_id,
+                    now.unix_timestamp() as u32
+                );
                 let target_slots = match app {
                     YubiKeyApp::OpenPgp => device.openpgp.as_mut().map(|p| &mut p.slots),
                     YubiKeyApp::Piv => device.piv.as_mut().map(|p| &mut p.slots),

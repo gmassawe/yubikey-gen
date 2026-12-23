@@ -1,8 +1,8 @@
 //! Structured provisioning transaction engine separating preparation from execution:
 //! Discover -> Inspect -> Plan -> Validate -> Preview (Dry-Run) -> Approve -> Execute -> Verify -> Report.
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use uuid::Uuid;
 use ykg_core::{
     CryptoAlgorithm, PinPolicy, Result, SecretText, TouchPolicy, YkgError, YubiKeyApp,
@@ -67,7 +67,8 @@ pub struct PlannedStep {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProvisioningPlan {
     pub plan_id: Uuid,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
     pub target_serial: String,
     pub target_model: String,
     pub target_firmware: String,
@@ -119,7 +120,8 @@ pub struct ProvisioningExecutionReport {
     pub is_dry_run: bool,
     pub completed_all: bool,
     pub partial_failure: bool,
-    pub executed_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub executed_at: OffsetDateTime,
     pub step_results: Vec<StepExecutionRecord>,
     pub post_verify_summary: String,
     pub activity_entries: Vec<ActivityLogEntry>,
@@ -323,7 +325,7 @@ pub fn build_plan_from_profile(
 
     ProvisioningPlan {
         plan_id: Uuid::new_v4(),
-        created_at: Utc::now(),
+        created_at: OffsetDateTime::now_utc(),
         target_serial: device.serial.clone(),
         target_model: device.model.to_string(),
         target_firmware: device.firmware.to_string(),
@@ -379,7 +381,7 @@ pub fn build_reset_plan(
 
     ProvisioningPlan {
         plan_id: Uuid::new_v4(),
-        created_at: Utc::now(),
+        created_at: OffsetDateTime::now_utc(),
         target_serial: device.serial.clone(),
         target_model: device.model.to_string(),
         target_firmware: device.firmware.to_string(),
@@ -441,7 +443,7 @@ pub fn execute_dry_run(plan: &ProvisioningPlan) -> ProvisioningExecutionReport {
         is_dry_run: true,
         completed_all: false,
         partial_failure: false,
-        executed_at: Utc::now(),
+        executed_at: OffsetDateTime::now_utc(),
         step_results,
         post_verify_summary:
             "Dry run completed. No changes were written to any YubiKey. Explicit approval is required to execute on hardware."
@@ -652,7 +654,7 @@ pub fn execute_approved_plan<P: DeviceProvider>(
         is_dry_run: false,
         completed_all,
         partial_failure,
-        executed_at: Utc::now(),
+        executed_at: OffsetDateTime::now_utc(),
         step_results,
         post_verify_summary,
         activity_entries,

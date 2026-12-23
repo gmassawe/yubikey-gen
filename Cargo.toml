@@ -30,7 +30,7 @@ ykg-reporting = { path = "crates/ykg-reporting" }
 ykg-provisioning = { path = "crates/ykg-provisioning" }
 
 base64 = "0.22"
-chrono = { version = "0.4", features = ["serde"] }
+time = { version = "0.3", default-features = false, features = ["std", "serde-well-known"] }
 ed25519-dalek = { version = "3.0", features = ["alloc", "pkcs8", "zeroize"] }
 iced = { version = "0.14.0", features = ["tokio", "image"] }
 rand = "0.9"

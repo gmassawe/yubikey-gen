@@ -9,7 +9,7 @@ description = "Hardware abstraction layer, capability engine, mock fixtures, and
 workspace = true
 
 [dependencies]
-chrono.workspace = true
+time.workspace = true
 semver.workspace = true
 serde.workspace = true
 tracing.workspace = true

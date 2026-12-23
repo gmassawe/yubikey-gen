@@ -40,7 +40,7 @@ fn view_advisories(app: &YubiKeyGenApp) -> Element<'_, Message> {
                     t,
                     format!(
                         "Verified {}",
-                        app.advisory_catalog.last_updated.format("%Y-%m-%d")
+                        ykg_core::format_utc_date(app.advisory_catalog.last_updated)
                     )
                 ),
                 status_tag(

@@ -9,7 +9,7 @@ description = "Sanitized JSON, Markdown, and self-contained HTML report exporter
 workspace = true
 
 [dependencies]
-chrono.workspace = true
+time.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ykg-advisories.workspace = true

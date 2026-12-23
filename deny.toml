@@ -7,10 +7,7 @@ no-default-features = false
 [advisories]
 unmaintained = "workspace"
 yanked = "warn"
-ignore = [
-    # Transitive unmaintained macro crate from upstream iced/wgpu (no security vulnerability).
-    "RUSTSEC-2024-0436",
-]
+ignore = []
 
 [licenses]
 confidence-threshold = 0.8
@@ -23,18 +20,17 @@ allow = [
     "ISC",
     "Unicode-3.0",
     "Zlib",
-    "MPL-2.0",
     "BSL-1.0",
     "CC0-1.0",
     "0BSD",
     "Unlicense",
     "NCSA",
-    "CDLA-Permissive-2.0",
 ]
 
 [bans]
 multiple-versions = "allow"
 wildcards = "deny"
+allow-wildcard-paths = true
 highlight = "all"
 
 [sources]

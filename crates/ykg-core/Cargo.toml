@@ -9,7 +9,7 @@ description = "Core domain models, structured errors, secret zeroization, and re
 workspace = true
 
 [dependencies]
-chrono.workspace = true
+time.workspace = true
 regex.workspace = true
 semver.workspace = true
 serde.workspace = true

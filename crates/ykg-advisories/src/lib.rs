@@ -7,11 +7,11 @@ pub use updater::{
 };
 
 use base64::Engine;
-use chrono::{DateTime, Duration, Utc};
 use ed25519_dalek::{Signature, VerifyingKey};
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use time::{Duration, OffsetDateTime};
 use ykg_core::{CryptoAlgorithm, Result, YkgError, YubiKeyDevice, YubiKeyModel};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -57,14 +57,15 @@ pub struct SecurityAdvisory {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdvisoryCatalog {
     pub catalog_version: String,
-    pub last_updated: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub last_updated: OffsetDateTime,
     pub advisories: Vec<SecurityAdvisory>,
 }
 
 impl AdvisoryCatalog {
     /// Returns true if the catalog is older than `max_age_days`.
     pub fn is_stale(&self, max_age_days: i64) -> bool {
-        Utc::now() - self.last_updated > Duration::days(max_age_days)
+        OffsetDateTime::now_utc() - self.last_updated > Duration::days(max_age_days)
     }
 }
 
@@ -75,7 +76,7 @@ const BUNDLED_CATALOG_JSON: &str = include_str!("../../../config/advisories/cata
 pub fn bundled_advisory_catalog() -> AdvisoryCatalog {
     serde_json::from_str(BUNDLED_CATALOG_JSON).unwrap_or_else(|_| AdvisoryCatalog {
         catalog_version: "0.0.0-fallback".into(),
-        last_updated: Utc::now(),
+        last_updated: OffsetDateTime::now_utc(),
         advisories: Vec::new(),
     })
 }
@@ -88,7 +89,7 @@ pub fn match_advisories_for_device(
     total_connected_yubikeys: usize,
 ) -> Vec<SecurityAdvisory> {
     let mut matched = Vec::new();
-    let now = Utc::now();
+    let now = OffsetDateTime::now_utc();
 
     for adv in &catalog.advisories {
         if adv.identifier == "YSA-2024-03" {
@@ -140,8 +141,8 @@ pub fn match_advisories_for_device(
                 impact: "Default PINs (123456 / 12345678) allow unauthorized signing, decryption, or card reconfiguration.".into(),
                 recommendation: "Change both the OpenPGP User PIN and Admin PIN immediately.".into(),
                 source: "Local device inspection".into(),
-                published: now.format("%Y-%m-%d").to_string(),
-                last_verified: now.format("%Y-%m-%d").to_string(),
+                published: ykg_core::format_utc_date(now),
+                last_verified: ykg_core::format_utc_date(now),
                 is_local_config_finding: true,
             });
         }
@@ -160,8 +161,8 @@ pub fn match_advisories_for_device(
                 impact: "One incorrect PIN entry will block routine OpenPGP operations until unblocked by Admin PIN or Reset Code.".into(),
                 recommendation: "Double-check your User PIN before trying again; do not use automated tools that retry PINs.".into(),
                 source: "Local device inspection".into(),
-                published: now.format("%Y-%m-%d").to_string(),
-                last_verified: now.format("%Y-%m-%d").to_string(),
+                published: ykg_core::format_utc_date(now),
+                last_verified: ykg_core::format_utc_date(now),
                 is_local_config_finding: true,
             });
         }
@@ -169,7 +170,7 @@ pub fn match_advisories_for_device(
 
     for slot in device.all_slots().into_iter().filter(|s| s.occupied) {
         if let Some(exp) = slot.expires_at
-            && exp <= now + Duration::days(30)
+            && exp - now <= Duration::days(30)
         {
             matched.push(SecurityAdvisory {
                 identifier: format!("LOCAL-CFG-EXPIRY-{}-{}", slot.app, slot.slot_id),
@@ -183,7 +184,7 @@ pub fn match_advisories_for_device(
                     "Credential in {} slot {} expires on {}.",
                     slot.app,
                     slot.slot_id,
-                    exp.format("%Y-%m-%d")
+                    ykg_core::format_utc_date(exp)
                 ),
                 affected_devices: vec![device.display_label()],
                 affected_firmware: device.firmware.to_string(),
@@ -191,8 +192,8 @@ pub fn match_advisories_for_device(
                 impact: "Expired credentials fail authentication, signing, or new encryption operations.".into(),
                 recommendation: "Renew or rotate this key/certificate using your offline Certify key or CA.".into(),
                 source: "Local device inspection".into(),
-                published: now.format("%Y-%m-%d").to_string(),
-                last_verified: now.format("%Y-%m-%d").to_string(),
+                published: ykg_core::format_utc_date(now),
+                last_verified: ykg_core::format_utc_date(now),
                 is_local_config_finding: true,
             });
         }
@@ -210,8 +211,8 @@ pub fn match_advisories_for_device(
             impact: "Single point of failure for hardware-backed logins and decryption.".into(),
             recommendation: "Provision at least one backup YubiKey and store recovery codes and offline Certify backups safely.".into(),
             source: "Local device inspection".into(),
-            published: now.format("%Y-%m-%d").to_string(),
-            last_verified: now.format("%Y-%m-%d").to_string(),
+            published: ykg_core::format_utc_date(now),
+            last_verified: ykg_core::format_utc_date(now),
             is_local_config_finding: true,
         });
     }
@@ -300,7 +301,7 @@ mod tests {
             fido2: None,
             oath: None,
             otp: None,
-            inspected_at: Utc::now(),
+            inspected_at: OffsetDateTime::now_utc(),
         };
 
         let vuln = match_advisories_for_device(&make_dev(Version::new(5, 4, 3)), &catalog, 2);

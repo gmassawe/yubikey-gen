@@ -1,4 +1,35 @@
-use chrono::{DateTime, Utc};
+use time::{OffsetDateTime, UtcOffset};
+
+/// Formats an `OffsetDateTime` in UTC as `YYYY-MM-DD`.
+pub fn format_utc_date(dt: OffsetDateTime) -> String {
+    let utc = dt.to_offset(UtcOffset::UTC);
+    format!(
+        "{:04}-{:02}-{:02}",
+        utc.year(),
+        u8::from(utc.month()),
+        utc.day()
+    )
+}
+
+/// Formats an `OffsetDateTime` in UTC as `HH:MM:SS`.
+pub fn format_utc_time(dt: OffsetDateTime) -> String {
+    let utc = dt.to_offset(UtcOffset::UTC);
+    format!("{:02}:{:02}:{:02}", utc.hour(), utc.minute(), utc.second())
+}
+
+/// Formats an `OffsetDateTime` in UTC as `YYYY-MM-DD HH:MM:SS UTC`.
+pub fn format_utc_datetime(dt: OffsetDateTime) -> String {
+    let utc = dt.to_offset(UtcOffset::UTC);
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC",
+        utc.year(),
+        u8::from(utc.month()),
+        utc.day(),
+        utc.hour(),
+        utc.minute(),
+        utc.second()
+    )
+}
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -285,8 +316,10 @@ pub struct SlotKeyMetadata {
     pub key_bits: Option<u32>,
     pub fingerprint: Option<String>,
     pub subject: Option<String>,
-    pub created_at: Option<DateTime<Utc>>,
-    pub expires_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub created_at: Option<OffsetDateTime>,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub expires_at: Option<OffsetDateTime>,
     pub origin: KeyOrigin,
     pub hardware_backed: bool,
     pub exportable: bool,
@@ -415,7 +448,8 @@ pub struct YubiKeyDevice {
     pub fido2: Option<Fido2State>,
     pub oath: Option<OathState>,
     pub otp: Option<OtpState>,
-    pub inspected_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub inspected_at: OffsetDateTime,
 }
 
 impl YubiKeyDevice {

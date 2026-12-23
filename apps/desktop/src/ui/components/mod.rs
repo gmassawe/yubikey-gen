@@ -358,7 +358,7 @@ pub fn slot_list_row<'a>(
         "{}  |  {}",
         slot.origin,
         slot.expires_at
-            .map(|d| format!("Expires {}", d.format("%Y-%m-%d")))
+            .map(|d| format!("Expires {}", ykg_core::format_utc_date(d)))
             .unwrap_or_else(|| "No expiration date".into())
     );
 

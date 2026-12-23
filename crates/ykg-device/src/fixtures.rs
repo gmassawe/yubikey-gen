@@ -1,5 +1,5 @@
-use chrono::{Duration, Utc};
 use semver::Version;
+use time::{Duration, OffsetDateTime};
 use ykg_core::{
     CryptoAlgorithm, DeviceSource, Fido2State, FidoCredentialSummary, KeyOrigin, KeyPurpose,
     OathCredentialSummary, OathState, OpenPgpState, OtpSlotSummary, OtpState, PinPolicy,
@@ -9,7 +9,7 @@ use ykg_core::{
 
 /// Returns a diverse deterministic mock fleet for automated testing and offline GUI exploration.
 pub fn default_mock_fleet() -> Vec<YubiKeyDevice> {
-    let now = Utc::now();
+    let now = OffsetDateTime::now_utc();
 
     let yk_5c_nfc = YubiKeyDevice {
         serial: "14829011".into(),
@@ -67,8 +67,8 @@ pub fn default_mock_fleet() -> Vec<YubiKeyDevice> {
                     key_bits: Some(256),
                     fingerprint: Some("4E2C1FA3372CBA96A06AC34AF0F2CFEB04341FB5".into()),
                     subject: Some("Developer Primary <dev@example.com>".into()),
-                    created_at: Some(now - Duration::days(120)),
-                    expires_at: Some(now + Duration::days(610)),
+                    created_at: now.checked_sub(Duration::days(120)),
+                    expires_at: now.checked_add(Duration::days(610)),
                     origin: KeyOrigin::ImportedFromExternal,
                     hardware_backed: true,
                     exportable: false,
@@ -85,8 +85,8 @@ pub fn default_mock_fleet() -> Vec<YubiKeyDevice> {
                     key_bits: Some(256),
                     fingerprint: Some("A5FAA0055BED4DC9889D38BC30CBE8C4B085B9F7".into()),
                     subject: Some("Developer Primary <dev@example.com>".into()),
-                    created_at: Some(now - Duration::days(120)),
-                    expires_at: Some(now + Duration::days(610)),
+                    created_at: now.checked_sub(Duration::days(120)),
+                    expires_at: now.checked_add(Duration::days(610)),
                     origin: KeyOrigin::ImportedFromExternal,
                     hardware_backed: true,
                     exportable: false,
@@ -103,8 +103,8 @@ pub fn default_mock_fleet() -> Vec<YubiKeyDevice> {
                     key_bits: Some(256),
                     fingerprint: Some("570E13556D014C048B6DE2A3AD9E24E1B8CB9600".into()),
                     subject: Some("Developer Primary <dev@example.com>".into()),
-                    created_at: Some(now - Duration::days(120)),
-                    expires_at: Some(now + Duration::days(610)),
+                    created_at: now.checked_sub(Duration::days(120)),
+                    expires_at: now.checked_add(Duration::days(610)),
                     origin: KeyOrigin::ImportedFromExternal,
                     hardware_backed: true,
                     exportable: false,
@@ -134,8 +134,8 @@ pub fn default_mock_fleet() -> Vec<YubiKeyDevice> {
                     key_bits: Some(384),
                     fingerprint: Some("SHA256:9A:2F:7C:81:4B:10".into()),
                     subject: Some("CN=dev-workstation.internal".into()),
-                    created_at: Some(now - Duration::days(340)),
-                    expires_at: Some(now + Duration::days(25)),
+                    created_at: now.checked_sub(Duration::days(340)),
+                    expires_at: now.checked_add(Duration::days(25)),
                     origin: KeyOrigin::GeneratedOnDevice,
                     hardware_backed: true,
                     exportable: false,
@@ -303,8 +303,8 @@ pub fn default_mock_fleet() -> Vec<YubiKeyDevice> {
                     key_bits: Some(2048),
                     fingerprint: Some("11223344556677889900AABBCCDDEEFF00112233".into()),
                     subject: Some("Legacy Backup Key".into()),
-                    created_at: Some(now - Duration::days(700)),
-                    expires_at: Some(now + Duration::days(30)),
+                    created_at: now.checked_sub(Duration::days(700)),
+                    expires_at: now.checked_add(Duration::days(30)),
                     origin: KeyOrigin::GeneratedOnDevice,
                     hardware_backed: true,
                     exportable: false,
@@ -464,8 +464,8 @@ pub fn default_mock_fleet() -> Vec<YubiKeyDevice> {
                     key_bits: None,
                     fingerprint: Some("MLDSA65:EVAL:77C1:04A9".into()),
                     subject: Some("CN=pqc-staging-eval.local".into()),
-                    created_at: Some(now - Duration::days(10)),
-                    expires_at: Some(now + Duration::days(170)),
+                    created_at: now.checked_sub(Duration::days(10)),
+                    expires_at: now.checked_add(Duration::days(170)),
                     origin: KeyOrigin::GeneratedOnDevice,
                     hardware_backed: true,
                     exportable: false,
@@ -482,8 +482,8 @@ pub fn default_mock_fleet() -> Vec<YubiKeyDevice> {
                     key_bits: None,
                     fingerprint: Some("MLKEM768:EVAL:98B2:11D4".into()),
                     subject: Some("CN=pqc-kem-eval.local".into()),
-                    created_at: Some(now - Duration::days(10)),
-                    expires_at: Some(now + Duration::days(170)),
+                    created_at: now.checked_sub(Duration::days(10)),
+                    expires_at: now.checked_add(Duration::days(170)),
                     origin: KeyOrigin::GeneratedOnDevice,
                     hardware_backed: true,
                     exportable: false,

@@ -253,7 +253,7 @@ fn view_reports_log(app: &YubiKeyGenApp) -> Element<'_, Message> {
             };
             log_col = log_col.push(
                 row![
-                    mono_badge(t, entry.timestamp.format("%H:%M:%S").to_string()),
+                    mono_badge(t, ykg_core::format_utc_time(entry.timestamp)),
                     status_tag(t, format!("{:?}", entry.level), level_tone),
                     text(format!(
                         "{} - {} ({}) - {}",

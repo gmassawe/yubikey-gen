@@ -9,7 +9,7 @@ description = "Two-phase provisioning transaction engine, dry-run planner, and 1
 workspace = true
 
 [dependencies]
-chrono.workspace = true
+time.workspace = true
 serde.workspace = true
 uuid.workspace = true
 ykg-core.workspace = true

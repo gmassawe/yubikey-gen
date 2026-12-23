@@ -1,7 +1,7 @@
 use crate::registry::{StandardsStatus, algorithm_metadata};
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use time::OffsetDateTime;
 use ykg_core::{CryptoAlgorithm, KeyPurpose, YubiKeyDevice};
 
 /// Explicit classification per Section 16.2 - never conflates classical with quantum-resistant.
@@ -73,7 +73,8 @@ pub struct DevicePqcAssessment {
     pub device_serial: String,
     pub device_model: String,
     pub firmware_version: String,
-    pub assessed_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub assessed_at: OffsetDateTime,
     pub native_pqc_hardware_verified: bool,
     pub is_evaluation_beta_hardware: bool,
     pub headline: String,
@@ -180,7 +181,7 @@ pub fn assess_device_pqc(device: &YubiKeyDevice) -> DevicePqcAssessment {
         device_serial: device.serial.clone(),
         device_model: device.model.to_string(),
         firmware_version: device.firmware.to_string(),
-        assessed_at: Utc::now(),
+        assessed_at: OffsetDateTime::now_utc(),
         native_pqc_hardware_verified,
         is_evaluation_beta_hardware: device.is_pqc_evaluation_hardware,
         headline,
@@ -348,7 +349,7 @@ mod tests {
             fido2: None,
             oath: None,
             otp: None,
-            inspected_at: Utc::now(),
+            inspected_at: OffsetDateTime::now_utc(),
         }
     }
 

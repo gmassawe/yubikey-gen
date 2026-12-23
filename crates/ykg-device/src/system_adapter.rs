@@ -1,10 +1,10 @@
 //! Safe argv-only live hardware adapters (`ykman`, `gpg`, `gpg-connect-agent`)
 //! with stdin-only secret piping and pure output parsers.
 
-use chrono::Utc;
 use semver::Version;
 use std::io::Write;
 use std::process::{Command, Stdio};
+use time::OffsetDateTime;
 use ykg_core::{
     CryptoAlgorithm, DeviceSource, KeyOrigin, KeyPurpose, OpenPgpState, PinRetryState, Result,
     SecretText, SlotKeyMetadata, TouchPolicy, TransportInterface, YkgError, YubiKeyApp,
@@ -208,7 +208,7 @@ pub fn parse_ykman_info(serial: &str, raw: &str) -> YubiKeyDevice {
         fido2: None,
         oath: None,
         otp: None,
-        inspected_at: Utc::now(),
+        inspected_at: OffsetDateTime::now_utc(),
     }
 }
 
@@ -449,7 +449,7 @@ pub fn parse_gpg_card_status_colons(raw: &str) -> Option<YubiKeyDevice> {
         fido2: None,
         oath: None,
         otp: None,
-        inspected_at: Utc::now(),
+        inspected_at: OffsetDateTime::now_utc(),
     })
 }
 

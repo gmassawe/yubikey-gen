@@ -1,8 +1,8 @@
 //! Extensible, versioned cryptographic policy engine.
 
-use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use time::{Duration, OffsetDateTime};
 use ykg_core::{CryptoAlgorithm, Result, TouchPolicy, YkgError, YubiKeyDevice};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,7 +81,8 @@ pub struct PolicyEvaluationReport {
     pub policy_version: String,
     pub policy_name: String,
     pub device_serial: String,
-    pub evaluated_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub evaluated_at: OffsetDateTime,
     pub compliance_disclaimer: String,
     pub mandatory_failures: usize,
     pub recommendation_warnings: usize,
@@ -210,7 +211,7 @@ pub fn evaluate_device_policy(
     device: &YubiKeyDevice,
     policy: &CryptographicPolicy,
 ) -> PolicyEvaluationReport {
-    let now = Utc::now();
+    let now = OffsetDateTime::now_utc();
     let mut findings = Vec::new();
 
     // 1. Check occupied slots for disallowed algorithms, touch policy, and expiry
@@ -306,9 +307,8 @@ pub fn evaluate_device_policy(
 
         // Certificate / subkey expiration
         if let Some(exp) = slot.expires_at {
-            let threshold = now + Duration::days(policy.cert_expiry_warning_days);
             let expired = exp <= now;
-            let expiring_soon = exp <= threshold;
+            let expiring_soon = exp - now <= Duration::days(policy.cert_expiry_warning_days);
             if expired || expiring_soon {
                 findings.push(PolicyFinding {
                     rule_id: "EXP-001".into(),
@@ -320,11 +320,11 @@ pub fn evaluate_device_policy(
                     passed: false,
                     subject: format!("{scope} Expiration"),
                     explanation: if expired {
-                        format!("Credential expired on {}.", exp.format("%Y-%m-%d"))
+                        format!("Credential expired on {}.", ykg_core::format_utc_date(exp))
                     } else {
                         format!(
                             "Credential expires on {} (within {} days).",
-                            exp.format("%Y-%m-%d"),
+                            ykg_core::format_utc_date(exp),
                             policy.cert_expiry_warning_days
                         )
                     },
