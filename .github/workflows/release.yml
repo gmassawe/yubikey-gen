@@ -48,7 +48,7 @@ jobs:
             include_common: false
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Determine version
         id: version
@@ -149,7 +149,7 @@ jobs:
     name: Build macOS (Universal arm64 + x86_64)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Determine version
         id: version
@@ -275,7 +275,7 @@ jobs:
             build_installers: false
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Determine version
         id: version
