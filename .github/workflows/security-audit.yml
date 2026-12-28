@@ -1,0 +1,85 @@
+name: Scheduled Dependency Security Audit
+
+# Runs daily against RustSec (cargo-audit) and cargo-deny so newly disclosed crate
+# vulnerabilities are caught even when no commits are pushed. Uses least-privilege
+# read-only repository contents and opens/updates a single tracking issue on failure.
+
+on:
+  schedule:
+    - cron: "0 13 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  daily-security-audit:
+    name: Daily RustSec & License Audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run RustSec vulnerability audit
+        id: audit
+        continue-on-error: true
+        uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run cargo-deny advisories, licenses, bans, and sources checks
+        id: deny
+        continue-on-error: true
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+          arguments: ""
+          command-arguments: advisories licenses bans sources
+
+      - name: Open or update tracking issue on audit failure
+        if: steps.audit.outcome == 'failure' || steps.deny.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          AUDIT_STATUS: ${{ steps.audit.outcome }}
+          DENY_STATUS: ${{ steps.deny.outcome }}
+        run: |
+          set -euo pipefail
+          TITLE="Dependency Security Audit Failure (RustSec / cargo-deny)"
+          BODY="$(cat <<EOF
+          The daily scheduled dependency security audit reported a failure on \`main\`.
+
+          - **RustSec audit (\`cargo-audit\`)**: ${AUDIT_STATUS}
+          - **Supply-chain policy (\`cargo-deny\`)**: ${DENY_STATUS}
+          - **Workflow run**: ${RUN_URL}
+
+          ### Remediation Steps
+          1. Open the workflow run above to inspect the specific RUSTSEC advisory or ban/license finding.
+          2. Run \`cargo update -p <crate>\` (or migrate to a maintained replacement crate) and verify \`cargo test --workspace\`.
+          3. Push the updated \`Cargo.lock\` (and \`Cargo.toml\` if applicable); this issue will close automatically on the next passing daily audit.
+          EOF
+          )"
+          EXISTING="$(gh issue list --state open --search "\"${TITLE}\" in:title" --json number,title --jq ".[] | select(.title == \"${TITLE}\") | .number" | head -n 1)"
+          if [ -n "${EXISTING}" ]; then
+            gh issue comment "${EXISTING}" --body "${BODY}"
+            echo "Commented on existing audit tracking issue #${EXISTING}"
+          else
+            gh issue create --title "${TITLE}" --body "${BODY}"
+          fi
+          exit 1
+
+      - name: Close resolved tracking issue when audit passes
+        if: steps.audit.outcome == 'success' && steps.deny.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          TITLE="Dependency Security Audit Failure (RustSec / cargo-deny)"
+          EXISTING="$(gh issue list --state open --search "\"${TITLE}\" in:title" --json number,title --jq ".[] | select(.title == \"${TITLE}\") | .number" | head -n 1)"
+          if [ -n "${EXISTING}" ]; then
+            gh issue close "${EXISTING}" --comment "Daily RustSec and cargo-deny checks passed: ${RUN_URL}"
+          fi

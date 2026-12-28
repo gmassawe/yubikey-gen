@@ -2,8 +2,9 @@ name: Advisory Catalog Sync & Verification
 
 # Security trust boundary:
 # - GitHub Actions NEVER holds any advisory private signing key.
-# - Weekly job checks Yubico's official Security Advisories page and opens a Pull Request
-#   for human maintainer review (never auto-merges or auto-signs).
+# - Weekly job runs with read-only code access (contents: read, issues: write) and opens
+#   or updates a single GitHub Issue when new Yubico advisories are detected.
+#   Maintainers review, update catalog.json, and sign locally offline.
 # - Verification job runs with read-only permissions on every advisory change to validate
 #   JSON schema, Rust tests, and (once published) verify catalog.json.sig against the
 #   committed Ed25519 public key (config/advisories/advisory-signing-key.pub).
@@ -20,39 +21,80 @@ on:
       - "config/advisories/**"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   sync-yubico-advisories:
-    name: Weekly Yubico Advisory Discovery (PR Only)
+    name: Weekly Yubico Advisory Discovery (Issue Only)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+      issues: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+
       - name: Check official Yubico advisories page for new YSA entries
-        run: python3 scripts/sync-yubico-advisories.py --min-year 2024
-      - name: Validate schema and run advisory unit tests
+        id: discover
         run: |
+          set -euo pipefail
+          cp config/advisories/catalog.json /tmp/catalog-before.json
+          python3 scripts/sync-yubico-advisories.py --min-year 2024
           python3 scripts/sync-yubico-advisories.py --validate-only
           cargo test -p ykg-advisories
-          bash scripts/check-boundaries.sh
-      - name: Open Pull Request for Maintainer Review & Offline Signing
-        uses: peter-evans/create-pull-request@v7
-        with:
-          commit-message: "security(advisories): draft sync of newly published Yubico advisories"
-          branch: "automated/advisory-sync"
-          title: "Security Advisory Catalog Update (Maintainer Review & Offline Signature Required)"
-          body: |
-            Automated weekly check detected newly published Yubico security advisories.
 
-            ### Maintainer Checklist Before Merging
-            1. Verify severity, affected models, and exact affected firmware versions on https://www.yubico.com/support/security-advisories/.
-            2. Update `affected_devices`, `affected_firmware`, and SemVer `firmware_req` (for example `<5.8.0`).
-            3. Sign `config/advisories/catalog.json` **locally offline** (never in CI):
-               `ADVISORY_SIGNING_KEY_PKCS8_B64=... cargo run -p ykg-advisories --bin ykg-advisory-sign -- sign config/advisories/catalog.json config/advisories/catalog.json.sig`
-            4. Commit `config/advisories/catalog.json.sig` to this branch so CI can verify the signature using the public key.
+          python3 - <<'PY'
+          import json, os, pathlib
+
+          before = json.loads(pathlib.Path("/tmp/catalog-before.json").read_text(encoding="utf-8"))
+          after = json.loads(pathlib.Path("config/advisories/catalog.json").read_text(encoding="utf-8"))
+          before_ids = {a["identifier"] for a in before.get("advisories", [])}
+          added = [a for a in after.get("advisories", []) if a["identifier"] not in before_ids]
+
+          out_path = os.environ["GITHUB_OUTPUT"]
+          with open(out_path, "a", encoding="utf-8") as fh:
+              fh.write(f"has_new={'true' if added else 'false'}\n")
+              fh.write(f"new_count={len(added)}\n")
+
+          if added:
+              lines = [
+                  "Automated weekly check detected newly published Yubico security advisories not yet in `config/advisories/catalog.json`.",
+                  "",
+                  "### Newly Detected Advisories",
+                  "",
+              ]
+              for adv in added:
+                  lines.append(f"- **{adv['identifier']}**: {adv['title']} - {adv['source']}")
+              lines.extend([
+                  "",
+                  "### Maintainer Checklist",
+                  "1. Run `python3 scripts/sync-yubico-advisories.py --min-year 2024` locally to draft entries into `config/advisories/catalog.json`.",
+                  "2. Verify severity, affected models, and exact affected firmware versions on https://www.yubico.com/support/security-advisories/.",
+                  "3. Update `affected_devices`, `affected_firmware`, and SemVer `firmware_req` (for example `<5.8.0`).",
+                  "4. Sign `config/advisories/catalog.json` **locally offline** (never in CI):",
+                  "   `ADVISORY_SIGNING_KEY_PKCS8_B64=... cargo run -p ykg-advisories --bin ykg-advisory-sign -- sign config/advisories/catalog.json config/advisories/catalog.json.sig`",
+                  "5. Commit `config/advisories/catalog.json` and `config/advisories/catalog.json.sig` and close this issue.",
+              ])
+              pathlib.Path("/tmp/advisory-issue-body.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+          git checkout -- config/advisories/catalog.json
+
+      - name: Open or update tracking issue for maintainer review
+        if: steps.discover.outputs.has_new == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TITLE="Yubico Security Advisory Catalog Update Needed"
+          EXISTING="$(gh issue list --state open --search "\"${TITLE}\" in:title" --json number,title --jq ".[] | select(.title == \"${TITLE}\") | .number" | head -n 1)"
+          if [ -n "${EXISTING}" ]; then
+            gh issue edit "${EXISTING}" --body-file /tmp/advisory-issue-body.md
+            echo "Updated existing advisory tracking issue #${EXISTING}"
+          else
+            gh issue create --title "${TITLE}" --body-file /tmp/advisory-issue-body.md
+          fi
 
   verify-advisory-catalog:
     name: Verify Catalog Schema & Offline Ed25519 Signature
