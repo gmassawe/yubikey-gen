@@ -2,6 +2,22 @@
 
 All notable changes to **YubiKey Gen** are documented in this file. This project follows Semantic Versioning.
 
+## [Unreleased]
+
+### Security
+- Updated `zbus` to `5.19.2` (`RUSTSEC-2026-0724`, `RUSTSEC-2026-0740`), `zvariant` to `5.15.2` (`RUSTSEC-2026-0741`), `owned_ttf_parser` to `0.25.3`, and `ab_glyph` to `0.2.33`.
+- Upgraded `rand` to `0.10.5` and switched offline Ed25519 advisory key generation to direct OS entropy (`SysRng`).
+- Restricted weekly Yubico advisory discovery (`.github/workflows/advisory-sync.yml`) to least-privilege issue-only reporting (`contents: read`, `issues: write`) instead of automated pull request creation.
+- Added daily scheduled RustSec (`cargo-audit`) and `cargo-deny` auditing (`.github/workflows/security-audit.yml`) with least-privilege job separation and deduplicated failure issue tracking, plus grouped weekly Dependabot monitoring (`.github/dependabot.yml`).
+
+### Changed
+- Updated Cargo dependencies (`thiserror 2.0.27`, `tokio 1.55.1`, `uuid 1.30.1`, `toml 1.2.3+spec-1.1.0`, `rfd 0.18.0`; minimum Rust version is now `1.92+`).
+- Updated GitHub Actions workflows to Node 24 compatible releases (`checkout@v7`, `upload-artifact@v7`, `download-artifact@v8`, `action-gh-release@v3`).
+
+### Documentation
+- Added cleaned and serial-redacted Overview screenshot (`assets/screenshots/overview.png`) to `README.md`.
+- Documented protected `main` pull-request checks, Rust `1.92+` prerequisite, and immutable release tag policies in `CONTRIBUTING.md`.
+
 ## [0.1.0] - 2026-12-22
 
 ### Added
