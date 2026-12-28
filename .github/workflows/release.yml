@@ -371,7 +371,7 @@ jobs:
           cat SHA256SUMS.txt
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           name: YubiKey Gen ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
