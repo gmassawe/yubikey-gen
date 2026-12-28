@@ -38,6 +38,12 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
+<br>
+
+<p>
+  <img src="assets/screenshots/overview.png" width="900" alt="YubiKey Gen overview screen">
+</p>
+
 </div>
 
 ---
