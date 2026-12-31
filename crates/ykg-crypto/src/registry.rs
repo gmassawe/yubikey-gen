@@ -62,8 +62,8 @@ pub fn algorithm_metadata(algorithm: CryptoAlgorithm) -> AlgorithmMetadata {
             is_hybrid: false,
             standards_status: StandardsStatus::PublishedStandard,
             standard_reference: "PKCS#1 / FIPS 186-5",
-            nist_ir_8547_note: "112-bit classical: deprecated after 2030, disallowed after 2035.",
-            interoperability_notes: "Broad legacy compatibility; prefer RSA-3072/4096 or Ed25519 where supported.",
+            nist_ir_8547_note: "112-bit classical: acceptable bridge through Dec 31, 2028; deprecated after Dec 31, 2028; planned disallow after Dec 31, 2032.",
+            interoperability_notes: "Broad legacy compatibility; prefer NIST P-384 or RSA-4096 where supported, and plan migration to ML-DSA/ML-KEM.",
         },
         CryptoAlgorithm::Rsa3072 => AlgorithmMetadata {
             algorithm,
@@ -73,7 +73,7 @@ pub fn algorithm_metadata(algorithm: CryptoAlgorithm) -> AlgorithmMetadata {
             is_hybrid: false,
             standards_status: StandardsStatus::PublishedStandard,
             standard_reference: "PKCS#1 / FIPS 186-5",
-            nist_ir_8547_note: "128-bit classical: quantum-vulnerable asymmetric; NIST IR 8547 target disallow after 2035.",
+            nist_ir_8547_note: "128-bit classical bridge: acceptable through Dec 31, 2028; deprecated after Dec 31, 2028; planned disallow after Dec 31, 2032.",
             interoperability_notes: "Supported in PIV on YubiKey firmware >= 5.7.0 and OpenPGP on YubiKey 4/5.",
         },
         CryptoAlgorithm::Rsa4096 => AlgorithmMetadata {
@@ -84,7 +84,7 @@ pub fn algorithm_metadata(algorithm: CryptoAlgorithm) -> AlgorithmMetadata {
             is_hybrid: false,
             standards_status: StandardsStatus::PublishedStandard,
             standard_reference: "PKCS#1 / FIPS 186-5",
-            nist_ir_8547_note: "Strong classical security; still quantum-vulnerable via Shor's algorithm (NIST IR 8547 disallow after 2035).",
+            nist_ir_8547_note: "Strong classical bridge: acceptable through Dec 31, 2028; deprecated after Dec 31, 2028; planned disallow after Dec 31, 2032 (all RSA sizes share the same quantum timeline).",
             interoperability_notes: "Widely supported in OpenPGP; supported in PIV on YubiKey firmware >= 5.7.0.",
         },
         CryptoAlgorithm::NistP256 => AlgorithmMetadata {
@@ -93,10 +93,10 @@ pub fn algorithm_metadata(algorithm: CryptoAlgorithm) -> AlgorithmMetadata {
             classical_security_bits: 128,
             quantum_resistant: false,
             is_hybrid: false,
-            standards_status: StandardsStatus::PublishedStandard,
-            standard_reference: "FIPS 186-5 / SEC2 secp256r1",
-            nist_ir_8547_note: "128-bit classical; quantum-vulnerable asymmetric (NIST IR 8547 disallow after 2035).",
-            interoperability_notes: "Universal FIDO2/WebAuthn and PIV smart card compatibility.",
+            standards_status: StandardsStatus::Deprecated,
+            standard_reference: "FIPS 186-5 / NIST Dec 2026 Timelines",
+            nist_ir_8547_note: "Sub-384-bit ECC deprecated immediately (Dec 2026); disallowed for new keys/signatures after Dec 31, 2027 (legacy verification only).",
+            interoperability_notes: "Still required by current YubiKey 5 FIDO2/WebAuthn hardware; migrate PIV and OpenPGP to NIST P-384 or RSA-4096 now.",
         },
         CryptoAlgorithm::NistP384 => AlgorithmMetadata {
             algorithm,
@@ -105,9 +105,9 @@ pub fn algorithm_metadata(algorithm: CryptoAlgorithm) -> AlgorithmMetadata {
             quantum_resistant: false,
             is_hybrid: false,
             standards_status: StandardsStatus::PublishedStandard,
-            standard_reference: "FIPS 186-5 / SEC2 secp384r1",
-            nist_ir_8547_note: "192-bit classical; quantum-vulnerable asymmetric (NIST IR 8547 disallow after 2035).",
-            interoperability_notes: "Strong enterprise PIV compatibility across YubiKey 4/5.",
+            standard_reference: "FIPS 186-5 / NIST Dec 2026 Timelines",
+            nist_ir_8547_note: "Recommended classical bridge: acceptable through Dec 31, 2028; deprecated after Dec 31, 2028; planned disallow after Dec 31, 2032.",
+            interoperability_notes: "Supported in PIV across YubiKey 4/5 and OpenPGP on YubiKey 5; default OpenSSH key curve since Dec 2026.",
         },
         CryptoAlgorithm::NistP521 => AlgorithmMetadata {
             algorithm,
@@ -116,24 +116,31 @@ pub fn algorithm_metadata(algorithm: CryptoAlgorithm) -> AlgorithmMetadata {
             quantum_resistant: false,
             is_hybrid: false,
             standards_status: StandardsStatus::PublishedStandard,
-            standard_reference: "FIPS 186-5 / SEC2 secp521r1",
-            nist_ir_8547_note: "256-bit classical; still quantum-vulnerable via Shor's algorithm.",
+            standard_reference: "FIPS 186-5 / NIST Dec 2026 Timelines",
+            nist_ir_8547_note: "256-bit classical bridge: acceptable through Dec 31, 2028; deprecated after Dec 31, 2028; planned disallow after Dec 31, 2032.",
             interoperability_notes: "Supported in OpenPGP 3.4 on YubiKey 5; not standard for PIV.",
         },
-        CryptoAlgorithm::BrainpoolP256r1 | CryptoAlgorithm::BrainpoolP384r1 => AlgorithmMetadata {
+        CryptoAlgorithm::BrainpoolP256r1 => AlgorithmMetadata {
             algorithm,
             family: "ECC (Brainpool)",
-            classical_security_bits: if algorithm == CryptoAlgorithm::BrainpoolP256r1 {
-                128
-            } else {
-                192
-            },
+            classical_security_bits: 128,
+            quantum_resistant: false,
+            is_hybrid: false,
+            standards_status: StandardsStatus::Deprecated,
+            standard_reference: "RFC 5639 / NIST Dec 2026 Timelines",
+            nist_ir_8547_note: "Sub-384-bit ECC deprecated immediately (Dec 2026); disallowed for new keys/signatures after Dec 31, 2027.",
+            interoperability_notes: "Supported in OpenPGP on YubiKey 5; migrate to NIST P-384, RSA-4096, or PQC when available.",
+        },
+        CryptoAlgorithm::BrainpoolP384r1 => AlgorithmMetadata {
+            algorithm,
+            family: "ECC (Brainpool)",
+            classical_security_bits: 192,
             quantum_resistant: false,
             is_hybrid: false,
             standards_status: StandardsStatus::PublishedStandard,
-            standard_reference: "RFC 5639",
-            nist_ir_8547_note: "Quantum-vulnerable classical elliptic curve.",
-            interoperability_notes: "Supported in OpenPGP on YubiKey 5; lower ecosystem support than NIST/Ed25519.",
+            standard_reference: "RFC 5639 / NIST Dec 2026 Timelines",
+            nist_ir_8547_note: "Classical 384-bit curve: acceptable bridge through Dec 31, 2028; deprecated after Dec 31, 2028.",
+            interoperability_notes: "Supported in OpenPGP on YubiKey 5; lower ecosystem support than NIST P-384.",
         },
         CryptoAlgorithm::Ed25519 => AlgorithmMetadata {
             algorithm,
@@ -141,10 +148,10 @@ pub fn algorithm_metadata(algorithm: CryptoAlgorithm) -> AlgorithmMetadata {
             classical_security_bits: 128,
             quantum_resistant: false,
             is_hybrid: false,
-            standards_status: StandardsStatus::PublishedStandard,
-            standard_reference: "RFC 8032 / FIPS 186-5 / RFC 9580",
-            nist_ir_8547_note: "Modern 128-bit classical signatures; quantum-vulnerable asymmetric (disallow after 2035).",
-            interoperability_notes: "Fast, safe defaults for OpenPGP (>= 5.2.3), SSH ed25519-sk, and PIV (>= 5.7.4).",
+            standards_status: StandardsStatus::Deprecated,
+            standard_reference: "RFC 8032 / FIPS 186-5 / NIST Dec 2026 Timelines",
+            nist_ir_8547_note: "Sub-384-bit ECC deprecated immediately (Dec 2026); disallowed for new keys/signatures after Dec 31, 2027 (legacy verification only).",
+            interoperability_notes: "Legacy compatibility option for OpenPGP (>= 5.2.3), SSH ed25519-sk, and PIV (>= 5.7.4); prefer NIST P-384 or RSA-4096 for new keys.",
         },
         CryptoAlgorithm::X25519 => AlgorithmMetadata {
             algorithm,
@@ -152,10 +159,10 @@ pub fn algorithm_metadata(algorithm: CryptoAlgorithm) -> AlgorithmMetadata {
             classical_security_bits: 128,
             quantum_resistant: false,
             is_hybrid: false,
-            standards_status: StandardsStatus::PublishedStandard,
-            standard_reference: "RFC 7748 / RFC 9580",
-            nist_ir_8547_note: "Modern 128-bit classical key agreement; quantum-vulnerable to harvest-now-decrypt-later.",
-            interoperability_notes: "Recommended classical OpenPGP encryption (>= 5.2.3) and PIV (>= 5.7.4).",
+            standards_status: StandardsStatus::Deprecated,
+            standard_reference: "RFC 7748 / RFC 9580 / NIST Dec 2026 Timelines",
+            nist_ir_8547_note: "Sub-384-bit ECC deprecated immediately (Dec 2026); disallowed for new key establishment after Dec 31, 2027 and exposed to harvest-now-decrypt-later.",
+            interoperability_notes: "Legacy compatibility option for OpenPGP encryption (>= 5.2.3) and PIV (>= 5.7.4); prefer NIST P-384 or RSA-4096 as bridge and plan ML-KEM migration.",
         },
         CryptoAlgorithm::MlKem768 => AlgorithmMetadata {
             algorithm,
@@ -289,6 +296,30 @@ pub fn algorithm_metadata(algorithm: CryptoAlgorithm) -> AlgorithmMetadata {
             nist_ir_8547_note: "Unable to assess until verified on hardware.",
             interoperability_notes: "Inspect connected device or certificate metadata.",
         },
+    }
+}
+
+/// Returns a concise, user-facing inline deprecation warning when an algorithm
+/// is deprecated or legacy under NIST December 2026 Cryptographic Algorithm Transition Timelines.
+/// Users can still intentionally generate legacy keys for backward compatibility.
+pub fn deprecation_warning(algorithm: CryptoAlgorithm) -> Option<&'static str> {
+    match algorithm {
+        CryptoAlgorithm::Ed25519 | CryptoAlgorithm::X25519 => Some(
+            "Deprecated under NIST December 2026 guidelines: curves smaller than 384 bits (including Ed25519/X25519) are disallowed for new keys and signatures after December 31, 2027 (legacy verification only). Prefer NIST P-384 or RSA-4096 for new keys, or keep Ed25519 only when required for legacy compatibility.",
+        ),
+        CryptoAlgorithm::NistP256 | CryptoAlgorithm::BrainpoolP256r1 => Some(
+            "Deprecated under NIST December 2026 guidelines: curves smaller than 384 bits (including NIST P-256) are disallowed for new keys and signatures after December 31, 2027. Prefer NIST P-384 or RSA-4096 where supported, or keep P-256 only for legacy compatibility (such as current YubiKey 5 FIDO2).",
+        ),
+        CryptoAlgorithm::Rsa2048 => Some(
+            "Legacy 112-bit key size: acceptable as a short-term bridge through December 31, 2028 (deprecated after 2028). Prefer NIST P-384 or RSA-4096 when supported by your YubiKey and target systems.",
+        ),
+        CryptoAlgorithm::Rsa1024 => Some(
+            "Disallowed legacy algorithm (80-bit security). Do not use for new keys; select NIST P-384 or RSA-4096 instead.",
+        ),
+        CryptoAlgorithm::TripleDes => Some(
+            "Deprecated legacy symmetric cipher. Upgrade PIV management keys to AES-256 on YubiKey firmware >= 5.4.2.",
+        ),
+        _ => None,
     }
 }
 

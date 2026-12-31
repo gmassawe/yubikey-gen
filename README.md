@@ -55,7 +55,7 @@
 * **Guided setup with preview** - 6-step provisioning wizard with non-destructive dry-run preview before applying any change to hardware
 * **OpenPGP, PIV, FIDO2 & SSH** - configure OpenPGP (KDF, PINs, touch policies, offline key setup commands, optional JPEG Photo ID via `addphoto`), PIV smart card (AES-256 management key upgrade, CSR planner, public X.509 PEM inspector), FIDO2 & OpenSSH `-sk` keys, and OATH/OTP status
 * **Protected destructive actions** - application resets (OpenPGP, PIV, FIDO2) require explicit target serial confirmation (`RESET <serial>`) and never auto-retry failed PIN or PUK attempts
-* **Local security & post-quantum checks** - firmware advisory matching (including YSA-2024-03) with offline Ed25519 signature verification, cryptographic policy checks, and NIST/CISA post-quantum readiness status
+* **Local security & post-quantum checks** - firmware advisory matching (including YSA-2024-03 and NIST Dec 2026 transition timelines) with offline ML-DSA-87 (FIPS 204) signature verification, cryptographic policy checks, and NIST/CISA post-quantum readiness status
 * **Stateless ephemeral mode** - run with `--ephemeral` (or `YKG_EPHEMERAL=1`) for zero-disk-write air-gapped or Live USB sessions
 * **Offline by default** - zero telemetry, never logs or stores PINs, PUKs, management keys, or private keys, and exports sanitized Markdown, JSON, or HTML reports with optional serial redaction
 * **Written in Rust** - Edition 2024, `#![forbid(unsafe_code)]`, embedded fonts and icons, no Electron, no WebView2, no WebKitGTK, and no GTK3 dependency
@@ -130,7 +130,7 @@ See [docs/installation/windows.md](docs/installation/windows.md) for silent MSI/
 
 ## Building from Source
 
-Requires Rust `1.92+` (Edition 2024). On Ubuntu/Debian, install `libxkbcommon-dev` and `pkg-config`.
+Requires Rust `1.92+` (Edition 2024) and a C compiler. On Ubuntu/Debian, install `build-essential`, `libxkbcommon-dev`, and `pkg-config`.
 
 ```bash
 git clone https://github.com/gmassawe/yubikey-gen.git

@@ -63,14 +63,14 @@ fn view_advisories(app: &YubiKeyGenApp) -> Element<'_, Message> {
             section_heading(
                 t,
                 "Load signed offline advisory update",
-                Some("Verify a downloaded catalog JSON and detached Ed25519 signature against the published public key."),
+                Some("Verify a downloaded catalog JSON and detached ML-DSA-87 (FIPS 204) signature against the published public key."),
             ),
             form_field(
                 t,
-                "Trusted Ed25519 public key (base64)",
-                Some("Published in config/advisories/advisory-signing-key.pub. Unsigned or tampered files are rejected."),
+                "Trusted ML-DSA-87 public key (base64)",
+                Some("Published in config/advisories/advisory-signing-key.pub (2592 bytes raw). Unsigned or tampered files are rejected."),
                 None,
-                text_input("Paste 32-byte base64 public key", &app.advisory_pubkey_b64)
+                text_input("Paste ML-DSA-87 base64 public key", &app.advisory_pubkey_b64)
                     .size(TEXT_BODY)
                     .padding([9, 12])
                     .style(input_style(t, false))

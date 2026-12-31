@@ -1,6 +1,6 @@
 {
-  "catalog_version": "2026.12.20-1",
-  "last_updated": "2026-12-20T00:00:00Z",
+  "catalog_version": "2026.12.31-1",
+  "last_updated": "2026-12-31T00:00:00Z",
   "advisories": [
     {
       "identifier": "YSA-2024-03",
@@ -18,24 +18,24 @@
       "recommendation": "YubiKey firmware is non-upgradable. Assess physical threat exposure; for high-assurance environments, migrate to YubiKey firmware 5.7.0+ (which uses Yubico's own cryptographic library) and maintain physical custody.",
       "source": "https://www.yubico.com/support/security-advisories/ysa-2024-03/",
       "published": "2024-09-03",
-      "last_verified": "2026-12-20",
+      "last_verified": "2026-12-31",
       "is_local_config_finding": false
     },
     {
       "identifier": "NIST-IR-8547-PQC",
-      "title": "Post-Quantum Cryptography Transition Roadmap (NIST IR 8547 / CISA 2026)",
-      "severity": "Info",
-      "description": "NIST IR 8547 schedules 112-bit classical public-key algorithms (e.g. RSA-2048) for deprecation after 2030 and classical RSA/ECC for disallowance after 2035 in favor of FIPS 203 (ML-KEM), FIPS 204 (ML-DSA), and FIPS 205 (SLH-DSA).",
+      "title": "Accelerated Post-Quantum Transition & 2027 Sub-384-Bit ECC Disallowance (NIST Dec 2026)",
+      "severity": "Moderate",
+      "description": "NIST (jointly with CISA, NSA, ODNI, and ONCD) updated its Cryptographic Algorithm Transition Timelines in December 2026: elliptic curves smaller than 384 bits (Ed25519, X25519, NIST P-256) are deprecated immediately and disallowed for new keys and signatures after December 31, 2027 (legacy verification only). NIST P-384, P-521, and RSA (>= 2048-bit) remain acceptable bridges through December 31, 2028, become deprecated after December 31, 2028, and are planned for disallowance after December 31, 2032 in favor of FIPS 203 (ML-KEM), FIPS 204 (ML-DSA), and FIPS 205 (SLH-DSA).",
       "affected_devices": [
         "All classical-only YubiKey 4/5, Bio, and Security Key devices"
       ],
       "affected_firmware": "< 6.0.0",
       "firmware_req": "<6.0.0",
-      "impact": "Not an immediate compromise; long-lived encrypted archives face Harvest-Now-Decrypt-Later exposure, and hardware refresh planning is required before 2035.",
-      "recommendation": "Inventory long-lived keys, use strong classical defaults today (Ed25519/P-384/RSA-4096/AES-256), and plan future hardware migration to production PQC-capable keys.",
-      "source": "https://csrc.nist.gov/pubs/ir/8547/",
-      "published": "2024-11-12",
-      "last_verified": "2026-12-20",
+      "impact": "New Ed25519/X25519/P-256 keys are deprecated now and disallowed for federal/compliant new uses after December 31, 2027. Long-lived encrypted data faces Harvest-Now-Decrypt-Later exposure, and hardware refresh planning is required for native ML-DSA/ML-KEM support.",
+      "recommendation": "Use NIST P-384 or RSA-4096 (with AES-256 PIV management keys) for new classical keys today, keep legacy Ed25519/P-256 only where required for compatibility, and plan hardware migration to production PQC-capable YubiKeys.",
+      "source": "https://csrc.nist.gov/projects/post-quantum-cryptography",
+      "published": "2026-12-18",
+      "last_verified": "2026-12-31",
       "is_local_config_finding": false
     },
     {

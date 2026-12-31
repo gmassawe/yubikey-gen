@@ -162,16 +162,16 @@ pub fn assess_device_pqc(device: &YubiKeyDevice) -> DevicePqcAssessment {
         } else {
             (
             "Post-Quantum Readiness: Hardware support not verified (Classical Only)".to_string(),
-            "The selected device uses classical asymmetric cryptography (RSA/ECC/Ed25519). This is not an indication of immediate compromise, but long-term confidentiality data and pre-2035 migration plans should account for quantum risk.".to_string(),
+            "The selected device uses classical asymmetric cryptography (RSA/ECC/Ed25519). Under NIST December 2026 timelines, sub-384-bit curves (Ed25519, X25519, P-256) are deprecated now and disallowed for new keys/signatures after December 31, 2027; P-384 and RSA remain acceptable bridge algorithms through December 31, 2028.".to_string(),
             vec![
                 "Standard YubiKey 4/5, Bio, and Security Key firmware is locked at manufacture and cannot be firmware-upgraded to run native ML-KEM or ML-DSA.".to_string(),
-                "Transitioning to hardware-backed PQC will require future next-generation PQC hardware when production models become available.".to_string(),
+                "Transitioning to hardware-backed PQC requires next-generation PQC hardware (Yubico opened its PQC YubiKey public beta in November 2026).".to_string(),
                 "Software-generated PQC keys must never be presented as hardware-backed by this device.".to_string(),
             ],
             vec![
                 "Prioritize inventorying long-lived encrypted data exposed to Harvest-Now-Decrypt-Later (HNDL) threats.".to_string(),
-                "Use strong classical defaults today (Ed25519/X25519 or RSA-4096/P-384, AES-256 PIV management keys, phishing-resistant FIDO2).".to_string(),
-                "Plan hardware refresh cycles ahead of NIST IR 8547 milestones (112-bit deprecated after 2030; classical RSA/ECC disallowed after 2035).".to_string(),
+                "Use NIST P-384 or RSA-4096 (plus AES-256 PIV management keys) for new classical keys ahead of the December 31, 2027 cutoff for sub-384-bit curves (Ed25519, X25519, P-256).".to_string(),
+                "Plan hardware refresh cycles ahead of NIST December 2026 milestones (P-384/RSA deprecated after Dec 31, 2028; planned disallow after Dec 31, 2032; CNSA 2.0 ML-DSA-87/ML-KEM-1024 starting Jan 1, 2027).".to_string(),
                 "Export a sanitized cryptographic inventory report to track key expiration and migration readiness.".to_string(),
             ],
         )
@@ -190,13 +190,13 @@ pub fn assess_device_pqc(device: &YubiKeyDevice) -> DevicePqcAssessment {
         findings,
         migration_actions,
         referenced_standards: vec![
+            "NIST Cryptographic Algorithm Transition Timelines (Dec 2026 - supersedes SP 800-131A / IR 8547)".to_string(),
             "NIST FIPS 203 - ML-KEM (Published Aug 2024)".to_string(),
             "NIST FIPS 204 - ML-DSA (Published Aug 2024)".to_string(),
             "NIST FIPS 205 - SLH-DSA (Published Aug 2024)".to_string(),
-            "NIST IR 8547 - Transition to Post-Quantum Cryptography Standards".to_string(),
-            "CISA Post-Quantum Cryptography Product Categories List (Jan 2026)".to_string(),
-            "IETF RFC 9580 (OpenPGP) and draft-ietf-openpgp-pqc".to_string(),
-            "FIDO Alliance Post-Quantum Working Group Guidance".to_string(),
+            "NSA CNSA 2.0 & Joint Interagency PQC Advisory (NIST/CISA/NSA/ODNI/ONCD, Dec 2026)".to_string(),
+            "Yubico Next-Gen PQC YubiKey Public Beta (Nov 2026)".to_string(),
+            "OpenSSH P-384 Default & Hybrid PQC Guidance (Dec 2026)".to_string(),
         ],
     }
 }
@@ -246,7 +246,15 @@ fn classify_exposure(
             | KeyPurpose::Authentication
             | KeyPurpose::CardAuthentication
             | KeyPurpose::ManagementKey => {
-                if matches!(alg, CryptoAlgorithm::Rsa1024 | CryptoAlgorithm::TripleDes) {
+                if matches!(
+                    alg,
+                    CryptoAlgorithm::Rsa1024
+                        | CryptoAlgorithm::TripleDes
+                        | CryptoAlgorithm::Ed25519
+                        | CryptoAlgorithm::X25519
+                        | CryptoAlgorithm::NistP256
+                        | CryptoAlgorithm::BrainpoolP256r1
+                ) {
                     QuantumExposure::MediumTransitionPlanning
                 } else {
                     QuantumExposure::LowImmediate
@@ -259,10 +267,16 @@ fn classify_exposure(
 fn build_slot_guidance(alg: CryptoAlgorithm, purpose: KeyPurpose, is_beta_hw: bool) -> String {
     match alg {
         CryptoAlgorithm::Rsa1024 => {
-            "RSA-1024 is classically weak and disallowed. Replace immediately with Ed25519, NIST P-384, or RSA-4096.".to_string()
+            "RSA-1024 is classically weak and disallowed. Replace immediately with NIST P-384 or RSA-4096.".to_string()
+        }
+        CryptoAlgorithm::Ed25519
+        | CryptoAlgorithm::X25519
+        | CryptoAlgorithm::NistP256
+        | CryptoAlgorithm::BrainpoolP256r1 => {
+            "Deprecated under NIST December 2026 timelines: curves smaller than 384 bits are disallowed for new keys and signatures after December 31, 2027 (legacy verification only). Rotate to NIST P-384 or RSA-4096 as a bridge and plan migration to ML-DSA/ML-KEM hardware.".to_string()
         }
         CryptoAlgorithm::Rsa2048 => {
-            "RSA-2048 provides 112-bit classical strength (NIST IR 8547 deprecated after 2030). Consider rotating to Ed25519/P-384/RSA-4096 if supported.".to_string()
+            "RSA-2048 is acceptable as a short-term bridge through December 31, 2028 (deprecated after 2028, planned disallow after 2032). Consider NIST P-384 or RSA-4096 where supported, and plan migration to PQC hardware.".to_string()
         }
         CryptoAlgorithm::MlKem768
         | CryptoAlgorithm::MlKem1024
@@ -276,10 +290,10 @@ fn build_slot_guidance(alg: CryptoAlgorithm, purpose: KeyPurpose, is_beta_hw: bo
         }
         _ => match purpose {
             KeyPurpose::Encryption | KeyPurpose::KeyManagement => {
-                "Classical asymmetric encryption is vulnerable to Harvest-Now-Decrypt-Later if encrypted archives must stay confidential beyond the 2030s. Track migration to ML-KEM or hybrid KEM.".to_string()
+                "Classical asymmetric encryption is vulnerable to Harvest-Now-Decrypt-Later and faces NIST deprecation after December 31, 2028 (planned disallow after 2032). Track migration to ML-KEM or hybrid KEM.".to_string()
             }
             _ => {
-                "Classical asymmetric signing/authentication remains strong against today's threats; plan hardware migration ahead of NIST IR 8547 2035 timelines.".to_string()
+                "Acceptable classical bridge through December 31, 2028 (deprecated after 2028, planned disallow after 2032). Plan migration to ML-DSA-capable hardware.".to_string()
             }
         },
     }

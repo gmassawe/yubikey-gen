@@ -4,8 +4,8 @@ Thank you for your interest in contributing to **YubiKey Gen**.
 
 ## Prerequisites
 
-- Rust toolchain (`1.92+`, Edition 2024) with `rustfmt` and `clippy`
-- On Linux: `libxkbcommon-dev` and `pkg-config`
+- Rust toolchain (`1.92+`, Edition 2024) with `rustfmt`, `clippy`, and a C compiler
+- On Linux: `build-essential`, `libxkbcommon-dev`, and `pkg-config`
 
 ## Project Layout
 
@@ -14,7 +14,7 @@ Thank you for your interest in contributing to **YubiKey Gen**.
 - `crates/ykg-crypto/` - OpenPGP/PIV/SSH command planners, PEM inspection, PQC assessment
 - `crates/ykg-device/` - Hardware capability model and device provider (`SystemDeviceProvider`, test mocks)
 - `crates/ykg-policies/` - Versioned cryptographic policy checks
-- `crates/ykg-advisories/` - Local advisory matching and offline Ed25519 signature verification
+- `crates/ykg-advisories/` - Local advisory matching and offline ML-DSA-87 (FIPS 204) signature verification
 - `crates/ykg-profiles/` - Secret-free TOML configuration profiles
 - `crates/ykg-provisioning/` - Two-phase provisioning planner, dry-run engine, destructive reset gate
 - `crates/ykg-reporting/` - Sanitized Markdown, JSON, and HTML report exporters

@@ -1,7 +1,7 @@
 //! Opt-in, offline-first signed advisory catalog updater.
-//! Enforces HTTPS-only remote feeds, zero outbound device telemetry, and Ed25519 verification.
+//! Enforces HTTPS-only remote feeds, zero outbound device telemetry, and FIPS 204 ML-DSA-87 verification.
 
-use crate::{AdvisoryCatalog, verify_signed_advisory_update};
+use crate::{AdvisoryCatalog, ML_DSA_87_PUBLIC_KEY_LEN, verify_signed_advisory_update};
 use base64::Engine;
 use std::path::Path;
 use ykg_core::{Result, YkgError};
@@ -29,7 +29,7 @@ pub fn validate_advisory_feed_url(url: &str) -> Result<String> {
 }
 
 /// Loads and cryptographically verifies a local signed advisory catalog file pair
-/// (`catalog.json` + detached base64 Ed25519 signature file) for air-gapped / offline updates.
+/// (`catalog.json` + detached base64 ML-DSA-87 signature file) for air-gapped / offline updates.
 pub fn load_verified_local_catalog(
     catalog_path: &Path,
     signature_path: &Path,
@@ -50,7 +50,7 @@ pub fn load_verified_local_catalog(
     verify_signed_advisory_update(&payload, &sig_b64, trusted_public_key_bytes)
 }
 
-/// Convenience wrapper accepting a base64-encoded 32-byte Ed25519 public key.
+/// Convenience wrapper accepting a base64-encoded 2592-byte FIPS 204 ML-DSA-87 public key.
 pub fn load_verified_local_catalog_b64_key(
     catalog_path: &Path,
     signature_path: &Path,
@@ -58,10 +58,10 @@ pub fn load_verified_local_catalog_b64_key(
 ) -> Result<AdvisoryCatalog> {
     let key_bytes = base64::engine::general_purpose::STANDARD
         .decode(trusted_public_key_b64.trim())
-        .map_err(|e| YkgError::Security(format!("Invalid Ed25519 public key base64: {e}")))?;
-    if key_bytes.len() != 32 {
+        .map_err(|e| YkgError::Security(format!("Invalid ML-DSA-87 public key base64: {e}")))?;
+    if key_bytes.len() != ML_DSA_87_PUBLIC_KEY_LEN {
         return Err(YkgError::Security(format!(
-            "Trusted Ed25519 public key must be 32 bytes (got {} bytes).",
+            "Trusted ML-DSA-87 public key must be {ML_DSA_87_PUBLIC_KEY_LEN} bytes (got {} bytes).",
             key_bytes.len()
         )));
     }

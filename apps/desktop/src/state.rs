@@ -478,7 +478,7 @@ impl YubiKeyGenApp {
             wizard_provisioned_serials: Vec::new(),
             wizard_awaiting_key_swap: false,
             wizard_profile_id,
-            wizard_algorithm: CryptoAlgorithm::Ed25519,
+            wizard_algorithm: CryptoAlgorithm::NistP384,
             wizard_include_piv_9a: false,
             identity: UserIdentity {
                 full_name: "Alex Developer".into(),
@@ -1724,7 +1724,7 @@ impl YubiKeyGenApp {
                 if self.advisory_pubkey_b64.trim().is_empty() {
                     self.status_notice = Some((
                         true,
-                        "Enter the trusted 32-byte Ed25519 public key (base64) before selecting files.".into(),
+                        "Enter the trusted ML-DSA-87 (FIPS 204) public key (base64) before selecting files.".into(),
                     ));
                     return Task::none();
                 }
@@ -1736,7 +1736,7 @@ impl YubiKeyGenApp {
                     return Task::none();
                 };
                 let Some(sig_path) = rfd::FileDialog::new()
-                    .set_title("Select Detached Base64 Ed25519 Signature")
+                    .set_title("Select Detached Base64 ML-DSA-87 Signature")
                     .add_filter("Signature", &["sig", "txt", "b64"])
                     .pick_file()
                 else {

@@ -1,20 +1,20 @@
-//! Maintainer CLI for Ed25519 key generation, signing, and verification of
+//! Maintainer CLI for NIST FIPS 204 ML-DSA-87 key generation, signing, and verification of
 //! `config/advisories/catalog.json` used by YubiKey Gen and GitHub Actions.
 //!
 //! Security notes:
-//! - Uses audited pure-Rust `ed25519-dalek` v3 (with `curve25519-dalek` 5.1+) and automatic secret key zeroization.
+//! - Uses AWS-maintained `aws-lc-rs` with NIST FIPS 204 ML-DSA-87 (Security Category 5 / CNSA 2.0)
+//!   and automatic private key zeroization.
 //! - Private keys are read exclusively from the `ADVISORY_SIGNING_KEY_PKCS8_B64` environment
 //!   variable (never from CLI argv) and wrapped in zeroizing memory.
 //! - Every signed catalog is validated against `AdvisoryCatalog` schema and self-verified.
 
+use aws_lc_rs::signature::{KeyPair, ML_DSA_87_SIGNING, PqdsaKeyPair};
 use base64::Engine;
-use ed25519_dalek::pkcs8::{DecodePrivateKey, EncodePrivateKey};
-use ed25519_dalek::{Signer, SigningKey};
-use rand::TryRng;
-use rand::rngs::SysRng;
 use std::path::Path;
 use std::process::ExitCode;
-use ykg_advisories::{AdvisoryCatalog, load_verified_local_catalog_b64_key};
+use ykg_advisories::{
+    AdvisoryCatalog, ML_DSA_87_SIGNATURE_LEN, load_verified_local_catalog_b64_key,
+};
 use ykg_core::SecretText;
 use zeroize::Zeroize;
 
@@ -42,7 +42,7 @@ fn main() -> ExitCode {
         }
         _ => {
             eprintln!(
-                "YubiKey Gen Advisory Signer\n\n\
+                "YubiKey Gen Advisory Signer (FIPS 204 ML-DSA-87)\n\n\
                  USAGE:\n\
                    ykg-advisory-sign keygen\n\
                    ADVISORY_SIGNING_KEY_PKCS8_B64=... ykg-advisory-sign sign <catalog.json> <out.sig>\n\
@@ -54,24 +54,23 @@ fn main() -> ExitCode {
 }
 
 fn run_keygen() -> ExitCode {
-    let mut seed = [0u8; 32];
-    if let Err(err) = SysRng.try_fill_bytes(&mut seed) {
-        eprintln!("Failed reading OS cryptographic entropy: {err}");
-        return ExitCode::FAILURE;
-    }
-    let signing_key = SigningKey::from_bytes(&seed);
-    seed.zeroize();
-
-    let pkcs8 = match signing_key.to_pkcs8_der() {
-        Ok(doc) => doc,
-        Err(err) => {
-            eprintln!("Failed encoding Ed25519 PKCS#8 private key: {err}");
+    let key_pair = match PqdsaKeyPair::generate(&ML_DSA_87_SIGNING) {
+        Ok(kp) => kp,
+        Err(_) => {
+            eprintln!("Failed generating FIPS 204 ML-DSA-87 signing keypair.");
             return ExitCode::FAILURE;
         }
     };
-    let priv_b64 = base64::engine::general_purpose::STANDARD.encode(pkcs8.as_bytes());
-    let pub_b64 =
-        base64::engine::general_purpose::STANDARD.encode(signing_key.verifying_key().to_bytes());
+
+    let pkcs8 = match key_pair.to_pkcs8v1() {
+        Ok(doc) => doc,
+        Err(_) => {
+            eprintln!("Failed encoding ML-DSA-87 PKCS#8 private key.");
+            return ExitCode::FAILURE;
+        }
+    };
+    let priv_b64 = base64::engine::general_purpose::STANDARD.encode(pkcs8.as_ref());
+    let pub_b64 = base64::engine::general_purpose::STANDARD.encode(key_pair.public_key().as_ref());
     println!("ADVISORY_SIGNING_KEY_PKCS8_B64={priv_b64}");
     println!("ADVISORY_PUBLIC_KEY_B64={pub_b64}");
     eprintln!(
@@ -86,7 +85,7 @@ fn run_sign(catalog_path: &Path, sig_out_path: &Path) -> ExitCode {
         Ok(v) if !v.trim().is_empty() => SecretText::new(v),
         _ => {
             eprintln!(
-                "Missing ADVISORY_SIGNING_KEY_PKCS8_B64 environment variable (base64 PKCS#8 Ed25519 key)."
+                "Missing ADVISORY_SIGNING_KEY_PKCS8_B64 environment variable (base64 PKCS#8 ML-DSA-87 key)."
             );
             return ExitCode::FAILURE;
         }
@@ -101,14 +100,14 @@ fn run_sign(catalog_path: &Path, sig_out_path: &Path) -> ExitCode {
             }
         };
 
-    let signing_key = match SigningKey::from_pkcs8_der(&pkcs8_bytes) {
+    let signing_key = match PqdsaKeyPair::from_pkcs8(&ML_DSA_87_SIGNING, &pkcs8_bytes) {
         Ok(k) => {
             pkcs8_bytes.zeroize();
             k
         }
         Err(err) => {
             pkcs8_bytes.zeroize();
-            eprintln!("Invalid PKCS#8 Ed25519 private key: {err}");
+            eprintln!("Invalid PKCS#8 ML-DSA-87 private key: {err}");
             return ExitCode::FAILURE;
         }
     };
@@ -129,22 +128,31 @@ fn run_sign(catalog_path: &Path, sig_out_path: &Path) -> ExitCode {
         }
     };
 
-    let sig = signing_key.sign(&payload);
-    let sig_b64 = base64::engine::general_purpose::STANDARD.encode(sig.to_bytes());
+    let mut sig = vec![0u8; ML_DSA_87_SIGNATURE_LEN];
+    let sig_len = match signing_key.sign(&payload, &mut sig) {
+        Ok(len) => len,
+        Err(_) => {
+            eprintln!("ML-DSA-87 signing operation failed.");
+            return ExitCode::FAILURE;
+        }
+    };
+    sig.truncate(sig_len);
+
+    let sig_b64 = base64::engine::general_purpose::STANDARD.encode(&sig);
     if let Err(err) = std::fs::write(sig_out_path, format!("{sig_b64}\n")) {
         eprintln!("Failed writing signature {}: {err}", sig_out_path.display());
         return ExitCode::FAILURE;
     }
 
     let pub_b64 =
-        base64::engine::general_purpose::STANDARD.encode(signing_key.verifying_key().to_bytes());
+        base64::engine::general_purpose::STANDARD.encode(signing_key.public_key().as_ref());
     if let Err(err) = load_verified_local_catalog_b64_key(catalog_path, sig_out_path, &pub_b64) {
         eprintln!("Self-verification failed after signing: {err}");
         return ExitCode::FAILURE;
     }
 
     println!(
-        "Signed {} (v{}, {} advisories) -> {}",
+        "Signed {} (v{}, {} advisories, FIPS 204 ML-DSA-87) -> {}",
         catalog_path.display(),
         parsed.catalog_version,
         parsed.advisories.len(),
@@ -158,7 +166,7 @@ fn run_verify(catalog_path: &Path, sig_path: &Path, pubkey_b64: &str) -> ExitCod
     match load_verified_local_catalog_b64_key(catalog_path, sig_path, pubkey_b64) {
         Ok(catalog) => {
             println!(
-                "VERIFIED {} (v{}, {} advisories)",
+                "VERIFIED {} (v{}, {} advisories, FIPS 204 ML-DSA-87)",
                 catalog_path.display(),
                 catalog.catalog_version,
                 catalog.advisories.len()
