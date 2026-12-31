@@ -1,4 +1,4 @@
-use rand::Rng;
+use rand::RngExt;
 use ykg_core::{Result, SecretText, YkgError};
 
 /// Unambiguous uppercase alphanumeric alphabet modeled after YubiKey-Guide

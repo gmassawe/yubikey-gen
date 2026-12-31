@@ -2,7 +2,8 @@ name: Scheduled Dependency Security Audit
 
 # Runs daily against RustSec (cargo-audit) and cargo-deny so newly disclosed crate
 # vulnerabilities are caught even when no commits are pushed. Uses least-privilege
-# read-only repository contents and opens/updates a single tracking issue on failure.
+# job permissions: third-party audit actions never receive issues:write, and a
+# dedicated notification job maintains a single tracking issue on failure.
 
 on:
   schedule:
@@ -19,7 +20,9 @@ jobs:
     permissions:
       contents: read
       checks: write
-      issues: write
+    outputs:
+      audit_outcome: ${{ steps.audit.outcome }}
+      deny_outcome: ${{ steps.deny.outcome }}
     steps:
       - uses: actions/checkout@v4
 
@@ -39,13 +42,22 @@ jobs:
           arguments: ""
           command-arguments: advisories licenses bans sources
 
+  notify-audit-status:
+    name: Update Security Audit Tracking Issue
+    needs: daily-security-audit
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
       - name: Open or update tracking issue on audit failure
-        if: steps.audit.outcome == 'failure' || steps.deny.outcome == 'failure'
+        if: needs.daily-security-audit.outputs.audit_outcome != 'success' || needs.daily-security-audit.outputs.deny_outcome != 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          AUDIT_STATUS: ${{ steps.audit.outcome }}
-          DENY_STATUS: ${{ steps.deny.outcome }}
+          AUDIT_STATUS: ${{ needs.daily-security-audit.outputs.audit_outcome }}
+          DENY_STATUS: ${{ needs.daily-security-audit.outputs.deny_outcome }}
         run: |
           set -euo pipefail
           TITLE="Dependency Security Audit Failure (RustSec / cargo-deny)"
@@ -59,7 +71,7 @@ jobs:
           ### Remediation Steps
           1. Open the workflow run above to inspect the specific RUSTSEC advisory or ban/license finding.
           2. Run \`cargo update -p <crate>\` (or migrate to a maintained replacement crate) and verify \`cargo test --workspace\`.
-          3. Push the updated \`Cargo.lock\` (and \`Cargo.toml\` if applicable); this issue will close automatically on the next passing daily audit.
+          3. Merge the updated \`Cargo.lock\` (and \`Cargo.toml\` if applicable) via Pull Request; this issue will close automatically on the next passing daily audit.
           EOF
           )"
           EXISTING="$(gh issue list --state open --search "\"${TITLE}\" in:title" --json number,title --jq ".[] | select(.title == \"${TITLE}\") | .number" | head -n 1)"
@@ -72,7 +84,7 @@ jobs:
           exit 1
 
       - name: Close resolved tracking issue when audit passes
-        if: steps.audit.outcome == 'success' && steps.deny.outcome == 'success'
+        if: needs.daily-security-audit.outputs.audit_outcome == 'success' && needs.daily-security-audit.outputs.deny_outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

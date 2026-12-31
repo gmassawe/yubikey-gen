@@ -258,7 +258,7 @@ pub fn verify_signed_advisory_update(
 mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
-    use rand::RngCore;
+    use rand::Rng;
     use ykg_core::{DeviceSource, YubiKeyApp};
     use zeroize::Zeroize;
 

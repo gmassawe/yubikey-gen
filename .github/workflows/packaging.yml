@@ -75,14 +75,22 @@ jobs:
           cargo build --release --package yubikey-gen
           cargo install cargo-packager --locked
       - name: Build Windows NSIS and MSI installers
-        run: cargo packager --release --formats nsis,wix
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cargo packager --config Packager.toml --formats "nsis,wix" --verbose
+          if ($LASTEXITCODE -ne 0) { throw "cargo packager exited with code $LASTEXITCODE" }
       - name: Inspect PE dependencies and verify no WebView2 linkage
         shell: pwsh
         run: |
-          $bin = "target/release/yubikey-gen.exe"
-          & $bin --version
-          & $bin --health-check
-          & $bin --ephemeral --health-check
+          $ErrorActionPreference = "Stop"
+          $bin = "target\release\yubikey-gen.exe"
+          $p1 = Start-Process -FilePath $bin -ArgumentList "--version" -Wait -PassThru
+          if ($p1.ExitCode -ne 0) { throw "yubikey-gen --version exited with $($p1.ExitCode)" }
+          $p2 = Start-Process -FilePath $bin -ArgumentList "--health-check" -Wait -PassThru
+          if ($p2.ExitCode -ne 0) { throw "yubikey-gen --health-check exited with $($p2.ExitCode)" }
+          $p3 = Start-Process -FilePath $bin -ArgumentList "--ephemeral", "--health-check" -Wait -PassThru
+          if ($p3.ExitCode -ne 0) { throw "yubikey-gen --ephemeral --health-check exited with $($p3.ExitCode)" }
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           if (Test-Path $vswhere) {
             $vcPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
