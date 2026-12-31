@@ -150,6 +150,23 @@ pub fn build_plan_from_profile(
         }
     }
 
+    match preferred_algorithm {
+        CryptoAlgorithm::Ed25519
+        | CryptoAlgorithm::X25519
+        | CryptoAlgorithm::NistP256
+        | CryptoAlgorithm::BrainpoolP256r1 => {
+            validation_warnings.push(format!(
+                "{preferred_algorithm} is deprecated under NIST December 2026 timelines (disallowed for new keys/signatures after December 31, 2027; legacy verification only). Allowed here for backward compatibility; prefer NIST P-384 or RSA-4096 for new keys."
+            ));
+        }
+        CryptoAlgorithm::Rsa2048 => {
+            validation_warnings.push(
+                "RSA-2048 is a legacy 112-bit bridge (deprecated after December 31, 2028). Prefer NIST P-384 or RSA-4096 where supported.".into(),
+            );
+        }
+        _ => {}
+    }
+
     let mut idx = 1usize;
 
     if profile.enable_openpgp_kdf && caps.supports_app(YubiKeyApp::OpenPgp) {

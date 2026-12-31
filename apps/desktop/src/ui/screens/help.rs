@@ -104,7 +104,7 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
         ),
         (
             "Offline-first with zero telemetry",
-            "YubiKey Gen never transmits device serial numbers, PINs, or key metadata over the network. Advisory catalog updates are verified locally with Ed25519 signatures.",
+            "YubiKey Gen never transmits device serial numbers, PINs, or key metadata over the network. Advisory catalog updates are verified locally with post-quantum ML-DSA-87 (FIPS 204) signatures.",
         ),
         (
             "Protected destructive operations",

@@ -556,12 +556,28 @@ pub fn build_ssh_fido_plan(
         ));
     }
 
-    let key_type = match algorithm {
-        CryptoAlgorithm::Ed25519 => "ed25519-sk",
-        CryptoAlgorithm::NistP256 => "ecdsa-sk",
+    let (key_type, extra_alg_note) = match algorithm {
+        CryptoAlgorithm::NistP384 => (
+            "ecdsa-sk",
+            Some(
+                "NIST P-384 FIDO2 SSH (sk-ecdsa-sha2-nistp384@openssh.com) requires OpenSSH Dec 2026+ and a FIDO2 key supporting ES384 (standard YubiKey 5 FIDO2 supports P-256/Ed25519 only; verify hardware support or use PIV/OpenPGP P-384).",
+            ),
+        ),
+        CryptoAlgorithm::Ed25519 => (
+            "ed25519-sk",
+            Some(
+                "Legacy compatibility warning: NIST December 2026 timelines deprecate Ed25519 now and disallow it for new keys after December 31, 2027. Standard YubiKey 5 FIDO2 still uses ed25519-sk or P-256 ecdsa-sk until P-384/ML-DSA hardware is adopted.",
+            ),
+        ),
+        CryptoAlgorithm::NistP256 => (
+            "ecdsa-sk",
+            Some(
+                "Legacy compatibility warning: NIST December 2026 timelines deprecate NIST P-256 now and disallow it for new keys after December 31, 2027. Retained here for current YubiKey 5 FIDO2 and older OpenSSH compatibility.",
+            ),
+        ),
         other => {
             return Err(YkgError::Validation(format!(
-                "OpenSSH FIDO2 keys support Ed25519 (ed25519-sk) or NIST P-256 (ecdsa-sk), not {other}."
+                "OpenSSH FIDO2 keys support NIST P-384 (ecdsa-sk on ES384 hardware), Ed25519 (ed25519-sk), or NIST P-256 (ecdsa-sk), not {other}."
             )));
         }
     };
@@ -570,6 +586,10 @@ pub fn build_ssh_fido_plan(
     let output_path = format!("~/.ssh/id_{}_{slug}", key_type.replace('-', "_"));
 
     let mut argv = vec!["ssh-keygen".into(), "-t".into(), key_type.into()];
+    if algorithm == CryptoAlgorithm::NistP384 {
+        argv.push("-b".into());
+        argv.push("384".into());
+    }
     if resident {
         argv.push("-O".into());
         argv.push("resident".into());
@@ -583,12 +603,15 @@ pub fn build_ssh_fido_plan(
     argv.push("-f".into());
     argv.push(output_path.clone());
 
-    let accurate_option_notes = vec![
+    let mut accurate_option_notes = vec![
         "Physical touch is required by default on every authentication (unless -O no-touch-required is explicitly set).".into(),
         "-O verify-required enforces FIDO2 User Verification (PIN or biometric) in addition to touch on every use.".into(),
         "-O resident stores the discoverable credential on the YubiKey so you can recover the key handle on another computer with 'ssh-keygen -K'.".into(),
         "Each backup YubiKey generates its own distinct key pair; add every backup .pub key to remote authorized_keys or GitHub/GitLab.".into(),
     ];
+    if let Some(note) = extra_alg_note {
+        accurate_option_notes.insert(0, note.into());
+    }
 
     Ok(SshKeyPlan {
         key_type: key_type.into(),

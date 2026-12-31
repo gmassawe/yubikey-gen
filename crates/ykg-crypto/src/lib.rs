@@ -19,4 +19,5 @@ pub use pqc::{
 };
 pub use registry::{
     AlgorithmMetadata, StandardsStatus, algorithm_metadata, all_registered_algorithms,
+    deprecation_warning,
 };

@@ -266,10 +266,11 @@ fn view_step_profile(app: &YubiKeyGenApp) -> Element<'_, Message> {
 fn view_step_crypto_identity(app: &YubiKeyGenApp) -> Element<'_, Message> {
     let t = app.tokens();
     let algs = [
-        CryptoAlgorithm::Ed25519,
-        CryptoAlgorithm::Rsa4096,
         CryptoAlgorithm::NistP384,
+        CryptoAlgorithm::Rsa4096,
+        CryptoAlgorithm::Ed25519,
         CryptoAlgorithm::NistP256,
+        CryptoAlgorithm::Rsa2048,
     ];
     let mut alg_row = row![].spacing(SPACE_XS);
     for alg in algs {
@@ -286,20 +287,33 @@ fn view_step_crypto_identity(app: &YubiKeyGenApp) -> Element<'_, Message> {
         );
     }
 
+    let mut alg_section = Column::new()
+        .spacing(6)
+        .push(
+            text("Cryptographic algorithm (NIST P-384 or RSA-4096 recommended; legacy algorithms remain available with a warning)")
+                .font(FONT_UI_MEDIUM)
+                .size(TEXT_SUPPORTING)
+                .color(t.text_primary),
+        )
+        .push(alg_row);
+
+    if let Some(warning) = ykg_crypto::deprecation_warning(app.wizard_algorithm) {
+        alg_section = alg_section.push(status_banner(
+            t,
+            SemanticTone::Warning,
+            "Legacy / deprecated algorithm selected",
+            warning,
+            None,
+        ));
+    }
+
     column![
         section_heading(
             t,
             "Key algorithm and identity",
-            Some("Unsupported algorithms for your device firmware are blocked during validation."),
+            Some("Unsupported algorithms for your device firmware are blocked during validation; legacy algorithms remain selectable with a deprecation warning."),
         ),
-        column![
-            text("Cryptographic algorithm")
-                .font(FONT_UI_MEDIUM)
-                .size(TEXT_SUPPORTING)
-                .color(t.text_primary),
-            alg_row,
-        ]
-        .spacing(6),
+        alg_section,
         form_field(
             t,
             "Full name (OpenPGP)",

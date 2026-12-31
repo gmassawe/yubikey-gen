@@ -98,7 +98,7 @@ jobs:
           fi
 
   verify-advisory-catalog:
-    name: Verify Catalog Schema & Offline Ed25519 Signature
+    name: Verify Catalog Schema & Offline ML-DSA-87 Signature
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -110,7 +110,7 @@ jobs:
           python3 scripts/sync-yubico-advisories.py --validate-only
           cargo test -p ykg-advisories
           bash scripts/check-boundaries.sh
-      - name: Verify detached Ed25519 signature (public key only)
+      - name: Verify detached ML-DSA-87 (FIPS 204) signature (public key only)
         run: |
           PUB_FILE="config/advisories/advisory-signing-key.pub"
           SIG_FILE="config/advisories/catalog.json.sig"

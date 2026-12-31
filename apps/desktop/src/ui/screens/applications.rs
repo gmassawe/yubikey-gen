@@ -603,11 +603,31 @@ fn view_piv(app: &YubiKeyGenApp) -> Element<'_, Message> {
     .spacing(SPACE_XS);
     let alg_btns = row![
         piv_alg_btn(app, CryptoAlgorithm::NistP384),
-        piv_alg_btn(app, CryptoAlgorithm::NistP256),
         piv_alg_btn(app, CryptoAlgorithm::Rsa4096),
+        piv_alg_btn(app, CryptoAlgorithm::NistP256),
         piv_alg_btn(app, CryptoAlgorithm::Ed25519),
+        piv_alg_btn(app, CryptoAlgorithm::Rsa2048),
     ]
     .spacing(SPACE_XS);
+
+    let mut piv_alg_col = Column::new()
+        .spacing(6)
+        .push(
+            text("Key algorithm (NIST P-384 / RSA-4096 recommended; legacy options remain available)")
+                .font(FONT_UI_MEDIUM)
+                .size(TEXT_SUPPORTING)
+                .color(t.text_primary),
+        )
+        .push(alg_btns);
+    if let Some(warning) = ykg_crypto::deprecation_warning(app.piv_csr_algorithm) {
+        piv_alg_col = piv_alg_col.push(status_banner(
+            t,
+            SemanticTone::Warning,
+            "Legacy / deprecated algorithm selected",
+            warning,
+            None,
+        ));
+    }
 
     let mut csr_col = Column::new()
         .spacing(SPACE_MD)
@@ -626,16 +646,7 @@ fn view_piv(app: &YubiKeyGenApp) -> Element<'_, Message> {
             ]
             .spacing(6),
         )
-        .push(
-            column![
-                text("Key algorithm")
-                    .font(FONT_UI_MEDIUM)
-                    .size(TEXT_SUPPORTING)
-                    .color(t.text_primary),
-                alg_btns,
-            ]
-            .spacing(6),
-        )
+        .push(piv_alg_col)
         .push(
             container(
                 row![
@@ -948,7 +959,18 @@ fn view_fido(app: &YubiKeyGenApp) -> Element<'_, Message> {
         .push(
             row![
                 button(
-                    text("ed25519-sk (Recommended)")
+                    text("ecdsa-sk (P-384 / OpenSSH 2026+)")
+                        .font(FONT_UI_MEDIUM)
+                        .size(TEXT_SUPPORTING)
+                )
+                .padding([7, 13])
+                .style(tab_button_style(
+                    t,
+                    app.ssh_algorithm == CryptoAlgorithm::NistP384
+                ))
+                .on_press(Message::SetSshAlgorithm(CryptoAlgorithm::NistP384)),
+                button(
+                    text("ed25519-sk (Legacy / YubiKey 5)")
                         .font(FONT_UI_MEDIUM)
                         .size(TEXT_SUPPORTING)
                 )
@@ -959,7 +981,7 @@ fn view_fido(app: &YubiKeyGenApp) -> Element<'_, Message> {
                 ))
                 .on_press(Message::SetSshAlgorithm(CryptoAlgorithm::Ed25519)),
                 button(
-                    text("ecdsa-sk (NIST P-256)")
+                    text("ecdsa-sk (P-256 / YubiKey 5)")
                         .font(FONT_UI_MEDIUM)
                         .size(TEXT_SUPPORTING)
                 )
@@ -971,7 +993,19 @@ fn view_fido(app: &YubiKeyGenApp) -> Element<'_, Message> {
                 .on_press(Message::SetSshAlgorithm(CryptoAlgorithm::NistP256)),
             ]
             .spacing(SPACE_XS),
-        )
+        );
+
+    if let Some(warning) = ykg_crypto::deprecation_warning(app.ssh_algorithm) {
+        ssh_col = ssh_col.push(status_banner(
+            t,
+            SemanticTone::Warning,
+            "Legacy / deprecated algorithm selected",
+            warning,
+            None,
+        ));
+    }
+
+    ssh_col = ssh_col
         .push(
             checkbox(app.ssh_resident)
                 .label("Store discoverable resident key on YubiKey (-O resident)")

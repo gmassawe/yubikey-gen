@@ -104,11 +104,11 @@ pub fn builtin_policies() -> Vec<CryptographicPolicy> {
             compliance_disclaimer: disclaimer.clone(),
             disallowed_algorithms: vec![CryptoAlgorithm::Rsa1024, CryptoAlgorithm::TripleDes],
             preferred_asymmetric: vec![
+                CryptoAlgorithm::NistP384,
+                CryptoAlgorithm::Rsa4096,
                 CryptoAlgorithm::Ed25519,
                 CryptoAlgorithm::X25519,
                 CryptoAlgorithm::NistP256,
-                CryptoAlgorithm::NistP384,
-                CryptoAlgorithm::Rsa4096,
             ],
             require_non_default_pins: true,
             require_aes_piv_mgmt_key: true,
@@ -131,10 +131,10 @@ pub fn builtin_policies() -> Vec<CryptographicPolicy> {
                 CryptoAlgorithm::TripleDes,
             ],
             preferred_asymmetric: vec![
+                CryptoAlgorithm::NistP384,
+                CryptoAlgorithm::Rsa4096,
                 CryptoAlgorithm::Ed25519,
                 CryptoAlgorithm::X25519,
-                CryptoAlgorithm::Rsa4096,
-                CryptoAlgorithm::NistP384,
             ],
             require_non_default_pins: true,
             require_aes_piv_mgmt_key: true,
@@ -146,20 +146,24 @@ pub fn builtin_policies() -> Vec<CryptographicPolicy> {
         },
         CryptographicPolicy {
             id: "enterprise-security".into(),
-            version: "1.0.0".into(),
+            version: "1.1.0".into(),
             name: "Enterprise & High-Assurance Policy".into(),
             category: PolicyCategory::EnterpriseSecurity,
-            description: "Strict posture for PIV smart cards, enterprise attestation, AES-256 management keys, and mandatory touch.".into(),
+            description: "Strict posture for PIV smart cards, NIST P-384 / RSA-4096 bridge keys (flagging sub-384-bit ECC ahead of Dec 31, 2027), AES-256 management keys, and mandatory touch.".into(),
             compliance_disclaimer: disclaimer.clone(),
             disallowed_algorithms: vec![
                 CryptoAlgorithm::Rsa1024,
                 CryptoAlgorithm::Rsa2048,
                 CryptoAlgorithm::TripleDes,
+                CryptoAlgorithm::Ed25519,
+                CryptoAlgorithm::X25519,
+                CryptoAlgorithm::NistP256,
+                CryptoAlgorithm::BrainpoolP256r1,
             ],
             preferred_asymmetric: vec![
                 CryptoAlgorithm::NistP384,
                 CryptoAlgorithm::Rsa4096,
-                CryptoAlgorithm::Ed25519,
+                CryptoAlgorithm::MlDsa87,
             ],
             require_non_default_pins: true,
             require_aes_piv_mgmt_key: true,
@@ -171,23 +175,29 @@ pub fn builtin_policies() -> Vec<CryptographicPolicy> {
         },
         CryptographicPolicy {
             id: "pqc-migration-awareness".into(),
-            version: "1.0.0".into(),
+            version: "1.1.0".into(),
             name: "Post-Quantum Migration Awareness".into(),
             category: PolicyCategory::PostQuantumAware,
-            description: "Highlights NIST IR 8547 sunset schedules, Harvest-Now-Decrypt-Later encryption exposure, and PQC hardware readiness.".into(),
+            description: "Enforces NIST December 2026 transition awareness: flags sub-384-bit ECC ahead of Dec 31, 2027, Harvest-Now-Decrypt-Later encryption exposure, and PQC hardware readiness.".into(),
             compliance_disclaimer: disclaimer,
             disallowed_algorithms: vec![
                 CryptoAlgorithm::Rsa1024,
                 CryptoAlgorithm::Rsa2048,
                 CryptoAlgorithm::TripleDes,
+                CryptoAlgorithm::Ed25519,
+                CryptoAlgorithm::X25519,
+                CryptoAlgorithm::NistP256,
+                CryptoAlgorithm::BrainpoolP256r1,
             ],
             preferred_asymmetric: vec![
+                CryptoAlgorithm::MlKem1024,
+                CryptoAlgorithm::MlDsa87,
                 CryptoAlgorithm::MlKem768,
                 CryptoAlgorithm::MlDsa65,
                 CryptoAlgorithm::HybridX25519MlKem768,
                 CryptoAlgorithm::HybridEd25519MlDsa65,
-                CryptoAlgorithm::Ed25519,
                 CryptoAlgorithm::NistP384,
+                CryptoAlgorithm::Rsa4096,
             ],
             require_non_default_pins: true,
             require_aes_piv_mgmt_key: true,
@@ -234,7 +244,7 @@ pub fn evaluate_device_policy(
                     format!("{alg} meets the classical algorithm baseline for '{}'.", policy.name)
                 },
                 remediation: if disallowed {
-                    "Rotate this slot to Ed25519, X25519, NIST P-384, or RSA-4096 if supported by firmware.".into()
+                    "Rotate this slot to NIST P-384 or RSA-4096 as a 2027-compliant classical bridge (or ML-DSA/ML-KEM on PQC hardware) when supported.".into()
                 } else {
                     "No immediate algorithm change required.".into()
                 },
