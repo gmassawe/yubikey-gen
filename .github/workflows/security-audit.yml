@@ -24,7 +24,7 @@ jobs:
       audit_outcome: ${{ steps.audit.outcome }}
       deny_outcome: ${{ steps.deny.outcome }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Run RustSec vulnerability audit
         id: audit
