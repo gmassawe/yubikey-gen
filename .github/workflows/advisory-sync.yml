@@ -85,15 +85,16 @@ jobs:
         if: steps.discover.outputs.has_new == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           TITLE="Yubico Security Advisory Catalog Update Needed"
-          EXISTING="$(gh issue list --state open --search "\"${TITLE}\" in:title" --json number,title --jq ".[] | select(.title == \"${TITLE}\") | .number" | head -n 1)"
+          EXISTING="$(gh issue list -R "${GH_REPO}" --state open --limit 100 --json number,title --jq ".[] | select(.title == \"${TITLE}\") | .number" | head -n 1)"
           if [ -n "${EXISTING}" ]; then
-            gh issue edit "${EXISTING}" --body-file /tmp/advisory-issue-body.md
+            gh issue edit -R "${GH_REPO}" "${EXISTING}" --body-file /tmp/advisory-issue-body.md
             echo "Updated existing advisory tracking issue #${EXISTING}"
           else
-            gh issue create --title "${TITLE}" --body-file /tmp/advisory-issue-body.md
+            gh issue create -R "${GH_REPO}" --title "${TITLE}" --body-file /tmp/advisory-issue-body.md
           fi
 
   verify-advisory-catalog:

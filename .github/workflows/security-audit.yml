@@ -55,6 +55,7 @@ jobs:
         if: needs.daily-security-audit.outputs.audit_outcome != 'success' || needs.daily-security-audit.outputs.deny_outcome != 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           AUDIT_STATUS: ${{ needs.daily-security-audit.outputs.audit_outcome }}
           DENY_STATUS: ${{ needs.daily-security-audit.outputs.deny_outcome }}
@@ -74,12 +75,12 @@ jobs:
           3. Merge the updated \`Cargo.lock\` (and \`Cargo.toml\` if applicable) via Pull Request; this issue will close automatically on the next passing daily audit.
           EOF
           )"
-          EXISTING="$(gh issue list --state open --search "\"${TITLE}\" in:title" --json number,title --jq ".[] | select(.title == \"${TITLE}\") | .number" | head -n 1)"
+          EXISTING="$(gh issue list -R "${GH_REPO}" --state open --limit 100 --json number,title --jq ".[] | select(.title == \"${TITLE}\") | .number" | head -n 1)"
           if [ -n "${EXISTING}" ]; then
-            gh issue comment "${EXISTING}" --body "${BODY}"
+            gh issue comment -R "${GH_REPO}" "${EXISTING}" --body "${BODY}"
             echo "Commented on existing audit tracking issue #${EXISTING}"
           else
-            gh issue create --title "${TITLE}" --body "${BODY}"
+            gh issue create -R "${GH_REPO}" --title "${TITLE}" --body "${BODY}"
           fi
           exit 1
 
@@ -87,11 +88,12 @@ jobs:
         if: needs.daily-security-audit.outputs.audit_outcome == 'success' && needs.daily-security-audit.outputs.deny_outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           TITLE="Dependency Security Audit Failure (RustSec / cargo-deny)"
-          EXISTING="$(gh issue list --state open --search "\"${TITLE}\" in:title" --json number,title --jq ".[] | select(.title == \"${TITLE}\") | .number" | head -n 1)"
+          EXISTING="$(gh issue list -R "${GH_REPO}" --state open --limit 100 --json number,title --jq ".[] | select(.title == \"${TITLE}\") | .number" | head -n 1)"
           if [ -n "${EXISTING}" ]; then
-            gh issue close "${EXISTING}" --comment "Daily RustSec and cargo-deny checks passed: ${RUN_URL}"
+            gh issue close -R "${GH_REPO}" "${EXISTING}" --comment "Daily RustSec and cargo-deny checks passed: ${RUN_URL}"
           fi
