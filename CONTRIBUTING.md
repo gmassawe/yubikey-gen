@@ -4,7 +4,7 @@ Thank you for your interest in contributing to **YubiKey Gen**.
 
 ## Prerequisites
 
-- Rust toolchain (`1.88+`, Edition 2024) with `rustfmt` and `clippy`
+- Rust toolchain (`1.92+`, Edition 2024) with `rustfmt` and `clippy`
 - On Linux: `libxkbcommon-dev` and `pkg-config`
 
 ## Project Layout
@@ -25,13 +25,25 @@ Thank you for your interest in contributing to **YubiKey Gen**.
 1. Use **YubiKey Gen** as the official application name in UI, docs, and metadata.
 2. Research and vet every security-critical or cryptographic dependency before adding it (verify active maintenance, security audit history, RustSec advisories, and licensing from authoritative sources). Do not introduce unmaintained or risky cryptographic crates.
 3. Never log, serialize, or persist PINs, PUKs, Admin PINs, management keys, OTP seeds, or private keys. Clear UI secret buffers immediately after use.
-3. Never pass secrets via command-line arguments and never invoke shell wrappers (`sh -c`, `cmd /c`).
-4. Never auto-retry failed PIN or PUK operations.
-5. Do not add `unsafe` blocks, `.unwrap()`, `.expect()`, or `panic!()` in production code.
-6. Respect the one-way crate dependency graph enforced by `scripts/check-boundaries.sh`.
-7. Never execute writes against physical YubiKeys in automated tests; write deterministic tests using `MockDeviceProvider` under `#[cfg(test)]`.
-8. Keep prose and UI copy plain, direct, and concise: no emojis, no marketing language, and use ASCII hyphen-minus (`-`) instead of em/en dashes.
-9. Use Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`, `security:`).
+4. Never pass secrets via command-line arguments and never invoke shell wrappers (`sh -c`, `cmd /c`).
+5. Never auto-retry failed PIN or PUK operations.
+6. Do not add `unsafe` blocks, `.unwrap()`, `.expect()`, or `panic!()` in production code.
+7. Respect the one-way crate dependency graph enforced by `scripts/check-boundaries.sh`.
+8. Never execute writes against physical YubiKeys in automated tests; write deterministic tests using `MockDeviceProvider` under `#[cfg(test)]`.
+9. Keep prose and UI copy plain, direct, and concise: no emojis, no marketing language, and use ASCII hyphen-minus (`-`) instead of em/en dashes.
+10. Use Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`, `security:`).
+
+## Pull Request and Branch Workflow
+
+- The `main` branch is protected: direct pushes and force pushes are disabled, and a linear commit history is required.
+- Branch from an up-to-date `main`, commit your changes on a dedicated feature branch, and open a Pull Request.
+- Pull Requests must be up to date with `main` and pass all 5 required GitHub Actions checks before merging:
+  - `Format, Clippy, and Boundaries`
+  - `Test and Build (ubuntu-latest)`
+  - `Test and Build (windows-latest)`
+  - `Test and Build (macos-latest)`
+  - `Dependency Audit and License Validation`
+- Published release tags (`v*`) are immutable and cannot be modified or deleted.
 
 ## Verification Before Opening a Pull Request
 
