@@ -17,6 +17,9 @@ All notable changes to **YubiKey Gen** are documented in this file. This project
 - Updated Cargo dependencies (`thiserror 2.0.27`, `tokio 1.55.1`, `uuid 1.30.1`, `toml 1.2.3+spec-1.1.0`, `rfd 0.18.0`; minimum Rust version is now `1.92+`).
 - Updated GitHub Actions workflows to Node 24 compatible releases (`checkout@v7`, `upload-artifact@v7`, `download-artifact@v8`, `action-gh-release@v3`).
 
+### Fixed
+- Added `--no-tty` to all headless GnuPG commands (`--card-status`, `--card-edit` KDF setup, and `--change-pin`) so OpenPGP operations succeed when launching YubiKey Gen from a desktop launcher without a controlling `/dev/tty`.
+
 ### Documentation
 - Added cleaned and serial-redacted Overview screenshot (`assets/screenshots/overview.png`) to `README.md`.
 - Documented protected `main` pull-request checks, Rust `1.92+` prerequisite, and immutable release tag policies in `CONTRIBUTING.md`.
