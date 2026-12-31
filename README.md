@@ -130,7 +130,7 @@ See [docs/installation/windows.md](docs/installation/windows.md) for silent MSI/
 
 ## Building from Source
 
-Requires Rust `1.88+` (Edition 2024). On Ubuntu/Debian, install `libxkbcommon-dev` and `pkg-config`.
+Requires Rust `1.92+` (Edition 2024). On Ubuntu/Debian, install `libxkbcommon-dev` and `pkg-config`.
 
 ```bash
 git clone https://github.com/gmassawe/yubikey-gen.git

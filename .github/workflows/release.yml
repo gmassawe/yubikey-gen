@@ -48,7 +48,7 @@ jobs:
             include_common: false
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Determine version
         id: version
@@ -140,7 +140,7 @@ jobs:
           fi
 
       - name: Upload Linux release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-Linux-${{ matrix.arch }}
           path: dist/assets/*
@@ -149,7 +149,7 @@ jobs:
     name: Build macOS (Universal arm64 + x86_64)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Determine version
         id: version
@@ -253,7 +253,7 @@ jobs:
           tar -C dist -czf "dist/assets/${PKG_NAME}.tar.gz" "${PKG_NAME}"
 
       - name: Upload macOS release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-Darwin-universal
           path: dist/assets/*
@@ -275,7 +275,7 @@ jobs:
             build_installers: false
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Determine version
         id: version
@@ -347,7 +347,7 @@ jobs:
           }
 
       - name: Upload Windows release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-Windows-${{ matrix.arch }}
           path: dist/assets/*
@@ -358,7 +358,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download all release artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true
@@ -371,7 +371,7 @@ jobs:
           cat SHA256SUMS.txt
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           name: YubiKey Gen ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
