@@ -1,0 +1,10 @@
+# cargo-audit configuration for YubiKey Gen.
+
+[advisories]
+ignore = [
+    # Transitive lru 0.16.4 pinned by cryoglyph 0.1.0 (via iced_wgpu 0.14.0).
+    # Verified from cryoglyph 0.1.0 source: it never calls LruCache::pop() and stores
+    # plain glyph metadata structs with no panicking Drop. Remove once upstream
+    # iced/cryoglyph publishes a release using lru >= 0.18.2.
+    "RUSTSEC-2026-0253",
+]

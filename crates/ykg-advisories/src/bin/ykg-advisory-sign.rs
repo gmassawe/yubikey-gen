@@ -10,7 +10,8 @@
 use base64::Engine;
 use ed25519_dalek::pkcs8::{DecodePrivateKey, EncodePrivateKey};
 use ed25519_dalek::{Signer, SigningKey};
-use rand::RngCore;
+use rand::TryRng;
+use rand::rngs::SysRng;
 use std::path::Path;
 use std::process::ExitCode;
 use ykg_advisories::{AdvisoryCatalog, load_verified_local_catalog_b64_key};
@@ -54,7 +55,10 @@ fn main() -> ExitCode {
 
 fn run_keygen() -> ExitCode {
     let mut seed = [0u8; 32];
-    rand::rng().fill_bytes(&mut seed);
+    if let Err(err) = SysRng.try_fill_bytes(&mut seed) {
+        eprintln!("Failed reading OS cryptographic entropy: {err}");
+        return ExitCode::FAILURE;
+    }
     let signing_key = SigningKey::from_bytes(&seed);
     seed.zeroize();
 

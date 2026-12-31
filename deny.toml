@@ -7,7 +7,9 @@ no-default-features = false
 [advisories]
 unmaintained = "workspace"
 yanked = "warn"
-ignore = []
+ignore = [
+    { id = "RUSTSEC-2026-0253", reason = "Transitive lru 0.16.4 pinned by cryoglyph 0.1.0 (via iced_wgpu 0.14.0); cryoglyph never calls LruCache::pop() and stores POD glyph metadata with no panicking Drop. Remove once upstream iced/cryoglyph updates to lru >= 0.18.2." },
+]
 
 [licenses]
 confidence-threshold = 0.8
