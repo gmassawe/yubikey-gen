@@ -12,6 +12,26 @@ use ykg_core::{
 };
 use ykg_platform::find_binary;
 
+/// Fixed argv arrays for headless GnuPG invocations (no controlling `/dev/tty` when
+/// launched from a GUI desktop shortcut on Linux, macOS, or Windows).
+const GPG_CARD_STATUS_ARGS: &[&str] = &["--no-tty", "--batch", "--card-status", "--with-colons"];
+const GPG_ENABLE_KDF_ARGS: &[&str] = &[
+    "--no-tty",
+    "--command-fd",
+    "0",
+    "--pinentry-mode",
+    "loopback",
+    "--card-edit",
+];
+const GPG_CHANGE_PIN_ARGS: &[&str] = &[
+    "--no-tty",
+    "--command-fd",
+    "0",
+    "--pinentry-mode",
+    "loopback",
+    "--change-pin",
+];
+
 /// Validates that a serial string contains only safe ASCII digits/hex characters before passing to CLI argv.
 pub fn validate_serial_arg(serial: &str) -> Result<&str> {
     let trimmed = serial.trim();
@@ -90,6 +110,15 @@ fn run_argv_with_stdin(
             return Err(YkgError::PinRetriesExhausted(format!(
                 "{binary_name} reported PIN/PUK is blocked."
             )));
+        }
+        if binary_name == "gpg"
+            && (lower.contains("loopback") || lower.contains("pinentry"))
+            && lower.contains("not allowed")
+        {
+            return Err(YkgError::ExternalToolFailed {
+                tool: binary_name.to_string(),
+                detail: "GnuPG rejected loopback PIN entry. Ensure 'allow-loopback-pinentry' is enabled in ~/.gnupg/gpg-agent.conf and reload gpg-agent.".into(),
+            });
         }
         return Err(YkgError::ExternalToolFailed {
             tool: binary_name.to_string(),
@@ -471,8 +500,9 @@ pub fn discover_live_devices() -> Vec<YubiKeyDevice> {
         }
     }
 
-    // 2. Probe OpenPGP via `gpg --card-status --with-colons` (enriches or serves as fallback when ykman absent)
-    if let Ok(gpg_out) = run_argv_with_stdin("gpg", &["--card-status", "--with-colons"], None)
+    // 2. Probe OpenPGP via `gpg --no-tty --batch --card-status --with-colons`
+    // (enriches or serves as fallback when ykman is absent).
+    if let Ok(gpg_out) = run_argv_with_stdin("gpg", GPG_CARD_STATUS_ARGS, None)
         && let Some(mut gpg_dev) = parse_gpg_card_status_colons(&gpg_out)
     {
         if let Some(existing) = found.iter_mut().find(|d| d.serial == gpg_dev.serial) {
@@ -592,27 +622,17 @@ pub fn live_set_openpgp_touch(
     ))
 }
 
-/// Executes live OpenPGP KDF enablement via `gpg --command-fd 0 --pinentry-mode loopback --card-edit`.
+/// Executes live OpenPGP KDF enablement via headless GnuPG (`--no-tty --command-fd 0 --pinentry-mode loopback --card-edit`).
 pub fn live_enable_openpgp_kdf(admin_pin: &SecretText) -> Result<String> {
     let script = SecretText::new(format!(
         "admin\nkdf-setup\n{}\nquit\n",
         admin_pin.expose_secret()
     ));
-    run_argv_with_stdin(
-        "gpg",
-        &[
-            "--command-fd",
-            "0",
-            "--pinentry-mode",
-            "loopback",
-            "--card-edit",
-        ],
-        Some(&script),
-    )?;
+    run_argv_with_stdin("gpg", GPG_ENABLE_KDF_ARGS, Some(&script))?;
     Ok("Live OpenPGP KDF setup completed via GnuPG.".into())
 }
 
-/// Executes live OpenPGP User PIN change via `gpg --command-fd 0 --pinentry-mode loopback --change-pin`.
+/// Executes live OpenPGP User PIN change via headless GnuPG (`--no-tty --command-fd 0 --pinentry-mode loopback --change-pin`).
 pub fn live_change_openpgp_user_pin(
     current_pin: &SecretText,
     new_pin: &SecretText,
@@ -623,17 +643,7 @@ pub fn live_change_openpgp_user_pin(
         new_pin.expose_secret(),
         new_pin.expose_secret()
     ));
-    run_argv_with_stdin(
-        "gpg",
-        &[
-            "--command-fd",
-            "0",
-            "--pinentry-mode",
-            "loopback",
-            "--change-pin",
-        ],
-        Some(&script),
-    )?;
+    run_argv_with_stdin("gpg", GPG_CHANGE_PIN_ARGS, Some(&script))?;
     Ok("Live OpenPGP User PIN changed via GnuPG (PIN values never logged).".into())
 }
 
@@ -721,6 +731,24 @@ fpr:AAAABBBBCCCCDDDD111122223333444455556666::9999888877776666555544443333222211
         assert!(validate_serial_arg("14829011").is_ok());
         assert!(validate_serial_arg("1482; rm -rf /").is_err());
         assert!(validate_serial_arg("").is_err());
+    }
+
+    #[test]
+    fn gpg_invocations_always_disable_tty_for_gui_launches() {
+        for args in [
+            GPG_CARD_STATUS_ARGS,
+            GPG_ENABLE_KDF_ARGS,
+            GPG_CHANGE_PIN_ARGS,
+        ] {
+            assert!(
+                args.contains(&"--no-tty"),
+                "gpg invocation missing --no-tty: {args:?}"
+            );
+        }
+        assert!(GPG_ENABLE_KDF_ARGS.contains(&"--command-fd"));
+        assert!(GPG_ENABLE_KDF_ARGS.contains(&"loopback"));
+        assert!(GPG_CHANGE_PIN_ARGS.contains(&"--command-fd"));
+        assert!(GPG_CHANGE_PIN_ARGS.contains(&"loopback"));
     }
 
     #[test]
