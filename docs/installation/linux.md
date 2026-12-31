@@ -25,6 +25,15 @@ sudo apt update && sudo apt install -y pipx pcscd libpcsclite-dev swig gcc pytho
 ```
 After running `pipx ensurepath`, open a new terminal (YubiKey Gen also checks `~/.local/bin` automatically).
 
+### Sharing the Smart Card Reader Between GnuPG 2.4 and `pcscd`
+On Linux distributions shipping GnuPG 2.4+ (such as Ubuntu 24.04), `scdaemon`'s internal CCID driver conflicts with `pcscd`, which can cause `gpg: selecting card failed: No such device`. Configure `scdaemon` to use shared `pcscd` access:
+```bash
+mkdir -p ~/.gnupg && chmod 700 ~/.gnupg
+printf 'disable-ccid\npcsc-shared\n' >> ~/.gnupg/scdaemon.conf
+gpgconf --kill scdaemon
+```
+Verify access with `gpg --card-status`.
+
 On Fedora/RHEL or Arch Linux:
 - **Fedora / RHEL**: `sudo dnf install -y yubikey-manager pcsc-lite pcsc-lite-ccid && sudo systemctl enable --now pcscd.service`
 - **Arch Linux**: `sudo pacman -S yubikey-manager pcsclite ccid && sudo systemctl enable --now pcscd.service`

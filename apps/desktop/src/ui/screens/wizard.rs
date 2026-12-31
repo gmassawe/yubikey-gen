@@ -16,7 +16,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Element, Length};
 use ykg_core::CryptoAlgorithm;
-use ykg_provisioning::{DryRunCapability, OperationRisk};
+use ykg_provisioning::{DryRunCapability, OperationRisk, PlannedActionKind};
 
 pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
     let t = app.tokens();
@@ -460,16 +460,37 @@ fn view_photo_id_picker(app: &YubiKeyGenApp) -> Element<'_, Message> {
 
 fn view_step_credentials(app: &YubiKeyGenApp) -> Element<'_, Message> {
     let t = app.tokens();
+    let needs_fido_pin = app.current_plan.as_ref().is_some_and(|p| {
+        p.steps
+            .iter()
+            .any(|s| matches!(s.action, PlannedActionKind::SetFido2Pin))
+    });
+    let heading = if needs_fido_pin {
+        "Credentials"
+    } else {
+        "Credentials (optional)"
+    };
+    let fido_label = if needs_fido_pin {
+        "New FIDO2 PIN (required for this plan)"
+    } else {
+        "New FIDO2 PIN (optional)"
+    };
+    let fido_helper = if needs_fido_pin {
+        "Required because no FIDO2 PIN is currently set on this YubiKey (at least 4 characters; 6+ recommended)."
+    } else {
+        "Optional - a FIDO2 PIN is already set or not required by the selected profile."
+    };
+
     column![
         section_heading(
             t,
-            "Credentials (optional)",
+            heading,
             Some("Credentials stay in zeroizing memory for a single attempt, are cleared immediately after use, and are never saved or logged."),
         ),
         password_field(
             t,
             "OpenPGP Admin PIN",
-            Some("Needed only if applying touch policy or KDF changes directly to the device."),
+            Some("Leave blank to use the factory default Admin PIN (12345678), or enter your custom OpenPGP Admin PIN."),
             None,
             "Enter OpenPGP Admin PIN",
             &app.wizard_admin_pin,
@@ -479,8 +500,8 @@ fn view_step_credentials(app: &YubiKeyGenApp) -> Element<'_, Message> {
         ),
         password_field(
             t,
-            "New FIDO2 PIN",
-            Some("Recommended: at least 6 characters when setting an initial FIDO2 PIN."),
+            fido_label,
+            Some(fido_helper),
             None,
             "Enter new FIDO2 PIN",
             &app.wizard_new_pin,
@@ -522,6 +543,21 @@ fn view_step_review(app: &YubiKeyGenApp) -> Element<'_, Message> {
         }
         for warn in &plan.validation_warnings {
             col = col.push(status_banner(t, SemanticTone::Warning, "Note", warn, None));
+        }
+
+        let missing_fido_pin = plan
+            .steps
+            .iter()
+            .any(|s| matches!(s.action, PlannedActionKind::SetFido2Pin))
+            && app.wizard_new_pin.is_empty();
+        if missing_fido_pin {
+            col = col.push(status_banner(
+                t,
+                SemanticTone::Warning,
+                "PIN required",
+                "This plan sets an initial FIDO2 PIN. Click Back to Step 4 (Credentials) to enter a new FIDO2 PIN before applying changes.",
+                None,
+            ));
         }
 
         for (i, pstep) in plan.steps.iter().enumerate() {

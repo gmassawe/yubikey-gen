@@ -19,6 +19,9 @@ All notable changes to **YubiKey Gen** are documented in this file. This project
 
 ### Fixed
 - Added `--no-tty` to all headless GnuPG commands (`--card-status`, `--card-edit` KDF setup, and `--change-pin`) so OpenPGP operations succeed when launching YubiKey Gen from a desktop launcher without a controlling `/dev/tty`.
+- Wired live FIDO2 PIN setup and change (`ykman fido access change-pin` with stdin-only secret piping), live FIDO2/OpenPGP state discovery (`ykman fido info` and `ykman openpgp info`), and best-effort `gpg-connect-agent "SCD BYE" /bye` card-handle release between GnuPG and `ykman` steps.
+- Added actionable error guidance when GnuPG fails to select an OpenPGP card due to `pcscd` / `scdaemon` CCID contention on GnuPG 2.4+, and documented the `scdaemon.conf` setup in `README.md` and `docs/installation/linux.md`.
+- Pre-validated required PINs before starting provisioning execution, cleared stale Step 6 execution reports on retry, and redirected Guided Setup back to Step 4 (Credentials) with a clear prompt when a required FIDO2 PIN was cleared after a previous attempt.
 
 ### Documentation
 - Added cleaned and serial-redacted Overview screenshot (`assets/screenshots/overview.png`) to `README.md`.

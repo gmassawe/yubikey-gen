@@ -6,8 +6,8 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 use time::OffsetDateTime;
 use ykg_core::{
-    CryptoAlgorithm, DeviceSource, KeyOrigin, KeyPurpose, OpenPgpState, PinRetryState, Result,
-    SecretText, SlotKeyMetadata, TouchPolicy, TransportInterface, YkgError, YubiKeyApp,
+    CryptoAlgorithm, DeviceSource, Fido2State, KeyOrigin, KeyPurpose, OpenPgpState, PinRetryState,
+    Result, SecretText, SlotKeyMetadata, TouchPolicy, TransportInterface, YkgError, YubiKeyApp,
     YubiKeyDevice, YubiKeyModel,
 };
 use ykg_platform::find_binary;
@@ -120,6 +120,16 @@ fn run_argv_with_stdin(
                 detail: "GnuPG rejected loopback PIN entry. Ensure 'allow-loopback-pinentry' is enabled in ~/.gnupg/gpg-agent.conf and reload gpg-agent.".into(),
             });
         }
+        if binary_name == "gpg"
+            && (lower.contains("selecting card failed")
+                || lower.contains("openpgp card not available")
+                || lower.contains("no such device"))
+        {
+            return Err(YkgError::ExternalToolFailed {
+                tool: binary_name.to_string(),
+                detail: "GnuPG could not access the OpenPGP smart card (often caused by pcscd / scdaemon CCID contention on GnuPG 2.4). On Linux, add 'disable-ccid' and 'pcsc-shared' to ~/.gnupg/scdaemon.conf and run 'gpgconf --kill scdaemon'.".into(),
+            });
+        }
         return Err(YkgError::ExternalToolFailed {
             tool: binary_name.to_string(),
             detail: if stderr.trim().is_empty() {
@@ -131,6 +141,12 @@ fn run_argv_with_stdin(
     }
 
     Ok(stdout)
+}
+
+/// Best-effort release of any cached GnuPG scdaemon card handle before switching
+/// between `gpg` and `ykman` or swapping between YubiKeys.
+fn release_gpg_scdaemon_card() {
+    let _ = run_argv_with_stdin("gpg-connect-agent", &["SCD BYE", "/bye"], None);
 }
 
 /// Runs `gpg-connect-agent "scd serialno" "learn --force" /bye` to switch GnuPG stubs
@@ -482,6 +498,232 @@ pub fn parse_gpg_card_status_colons(raw: &str) -> Option<YubiKeyDevice> {
     })
 }
 
+/// Parses `ykman --device <serial> fido info` output into `Fido2State`.
+pub fn parse_ykman_fido_info(raw: &str, firmware: &Version) -> Fido2State {
+    let mut pin_set = false;
+    let mut min_pin_length = 4u8;
+    let mut force_pin_change = false;
+    let mut pin_retries: Option<u8> = None;
+    let mut max_resident_credentials = 25u16;
+    let mut enterprise_attestation_supported = false;
+    let mut uv_biometric_enrolled: Option<bool> = None;
+
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.contains("must be changed") {
+            force_pin_change = true;
+        }
+        if let Some(rest) = trimmed.strip_prefix("PIN:") {
+            let val = rest.trim();
+            let val_lower = val.to_ascii_lowercase();
+            if val_lower.contains("not set")
+                || val_lower.contains("disabled")
+                || val_lower.contains("not supported")
+            {
+                pin_set = false;
+                pin_retries = None;
+            } else if val_lower.contains("blocked") {
+                pin_set = true;
+                pin_retries = Some(0);
+            } else if val_lower == "set" {
+                pin_set = true;
+                pin_retries = None;
+            } else {
+                pin_set = true;
+                pin_retries = val
+                    .split_whitespace()
+                    .next()
+                    .and_then(|tok| tok.parse::<u8>().ok());
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("Minimum PIN length:") {
+            if let Ok(len) = rest.trim().parse::<u8>() {
+                min_pin_length = len;
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("Credential storage remaining:") {
+            if let Ok(rem) = rest.trim().parse::<u16>() {
+                max_resident_credentials = rem;
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("Enterprise Attestation:") {
+            let val_lower = rest.trim().to_ascii_lowercase();
+            enterprise_attestation_supported =
+                val_lower.contains("enabled") || val_lower.contains("supported");
+        } else if let Some(rest) = trimmed.strip_prefix("Fingerprints:") {
+            let val_lower = rest.trim().to_ascii_lowercase();
+            if val_lower.contains("not registered") {
+                uv_biometric_enrolled = Some(false);
+            } else if val_lower.contains("registered") {
+                uv_biometric_enrolled = Some(true);
+            }
+        }
+    }
+
+    let ctap_version = if *firmware >= Version::new(5, 3, 0) {
+        "CTAP 2.1".to_string()
+    } else {
+        "CTAP 2.0".to_string()
+    };
+
+    Fido2State {
+        ctap_version,
+        pin_set,
+        min_pin_length,
+        force_pin_change,
+        pin_retries,
+        max_resident_credentials,
+        resident_credentials: Vec::new(),
+        enterprise_attestation_supported,
+        uv_biometric_enrolled,
+    }
+}
+
+fn parse_touch_policy_label(val: &str) -> TouchPolicy {
+    match val.trim().to_ascii_lowercase().as_str() {
+        "on" => TouchPolicy::On,
+        "fixed" => TouchPolicy::Fixed,
+        "cached" => TouchPolicy::Cached,
+        "cached-fixed" | "cached_fixed" => TouchPolicy::CachedFixed,
+        "off" => TouchPolicy::Off,
+        _ => TouchPolicy::Off,
+    }
+}
+
+/// Parses `ykman --device <serial> openpgp info` output into `OpenPgpState`.
+pub fn parse_ykman_openpgp_info(raw: &str) -> OpenPgpState {
+    let mut spec_version = "3.4".to_string();
+    let mut user_retries = 3u8;
+    let mut reset_retries: Option<u8> = Some(0);
+    let mut admin_retries: Option<u8> = Some(3);
+    let mut force_signature_pin = false;
+    let mut kdf_enabled = false;
+
+    let mut sig_fpr: Option<String> = None;
+    let mut enc_fpr: Option<String> = None;
+    let mut aut_fpr: Option<String> = None;
+    let mut sig_touch = TouchPolicy::Off;
+    let mut enc_touch = TouchPolicy::Off;
+    let mut aut_touch = TouchPolicy::Off;
+
+    let mut current_slot: Option<&str> = None;
+
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("OpenPGP version:") {
+            let v = rest.trim();
+            if !v.is_empty() {
+                spec_version = v.to_string();
+            }
+            current_slot = None;
+        } else if let Some(rest) = trimmed.strip_prefix("PIN tries remaining:") {
+            if let Ok(n) = rest.trim().parse::<u8>() {
+                user_retries = n;
+            }
+            current_slot = None;
+        } else if let Some(rest) = trimmed.strip_prefix("Reset code tries remaining:") {
+            reset_retries = rest.trim().parse::<u8>().ok();
+            current_slot = None;
+        } else if let Some(rest) = trimmed.strip_prefix("Admin PIN tries remaining:") {
+            admin_retries = rest.trim().parse::<u8>().ok();
+            current_slot = None;
+        } else if let Some(rest) = trimmed.strip_prefix("Require PIN for signature:") {
+            force_signature_pin = rest.trim().eq_ignore_ascii_case("true");
+            current_slot = None;
+        } else if let Some(rest) = trimmed.strip_prefix("KDF enabled:") {
+            kdf_enabled = rest.trim().eq_ignore_ascii_case("true");
+            current_slot = None;
+        } else if trimmed.starts_with("Signature key:") {
+            current_slot = Some("SIG");
+        } else if trimmed.starts_with("Decryption key:") {
+            current_slot = Some("ENC");
+        } else if trimmed.starts_with("Authentication key:") {
+            current_slot = Some("AUT");
+        } else if trimmed.starts_with("Attestation key:") {
+            current_slot = None;
+        } else if let Some(rest) = trimmed.strip_prefix("Fingerprint:") {
+            let fpr = rest.split_whitespace().collect::<String>();
+            if !fpr.is_empty() && !fpr.eq_ignore_ascii_case("notset") {
+                match current_slot {
+                    Some("SIG") => sig_fpr = Some(fpr),
+                    Some("ENC") => enc_fpr = Some(fpr),
+                    Some("AUT") => aut_fpr = Some(fpr),
+                    _ => {}
+                }
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("Touch policy:") {
+            let pol = parse_touch_policy_label(rest);
+            match current_slot {
+                Some("SIG") => sig_touch = pol,
+                Some("ENC") => enc_touch = pol,
+                Some("AUT") => aut_touch = pol,
+                _ => {}
+            }
+        }
+    }
+
+    let make_slot = |slot_id: &str,
+                     label: &str,
+                     purpose: KeyPurpose,
+                     fpr: Option<String>,
+                     touch_policy: TouchPolicy| SlotKeyMetadata {
+        app: YubiKeyApp::OpenPgp,
+        slot_id: slot_id.to_string(),
+        label: label.to_string(),
+        purpose,
+        occupied: fpr.is_some(),
+        algorithm: fpr.as_ref().map(|_| CryptoAlgorithm::Unknown),
+        key_bits: None,
+        fingerprint: fpr,
+        subject: None,
+        created_at: None,
+        expires_at: None,
+        origin: KeyOrigin::Unknown,
+        hardware_backed: true,
+        exportable: false,
+        touch_policy,
+        pin_policy: None,
+    };
+
+    OpenPgpState {
+        spec_version,
+        cardholder_name: None,
+        login_data: None,
+        public_key_url: None,
+        kdf_enabled,
+        force_signature_pin,
+        signature_counter: 0,
+        pin_retries: PinRetryState {
+            user_retries,
+            reset_code_retries: reset_retries,
+            admin_or_puk_retries: admin_retries,
+            default_pin_suspected: false,
+            default_admin_or_mgmt_suspected: false,
+        },
+        slots: vec![
+            make_slot(
+                "SIG",
+                "Signature Key",
+                KeyPurpose::Signing,
+                sig_fpr,
+                sig_touch,
+            ),
+            make_slot(
+                "ENC",
+                "Encryption Key",
+                KeyPurpose::Encryption,
+                enc_fpr,
+                enc_touch,
+            ),
+            make_slot(
+                "AUT",
+                "Authentication Key",
+                KeyPurpose::Authentication,
+                aut_fpr,
+                aut_touch,
+            ),
+        ],
+    }
+}
+
 /// Discovers live connected YubiKeys via `ykman` (if present) and/or `gpg --card-status --with-colons`.
 pub fn discover_live_devices() -> Vec<YubiKeyDevice> {
     let mut found: Vec<YubiKeyDevice> = Vec::new();
@@ -495,18 +737,58 @@ pub fn discover_live_devices() -> Vec<YubiKeyDevice> {
             }
             if let Ok(info_out) = run_argv_with_stdin("ykman", &["--device", serial, "info"], None)
             {
-                found.push(parse_ykman_info(serial, &info_out));
+                let mut dev = parse_ykman_info(serial, &info_out);
+                if dev.enabled_apps.contains(&YubiKeyApp::Fido2)
+                    && let Ok(fido_out) =
+                        run_argv_with_stdin("ykman", &["--device", serial, "fido", "info"], None)
+                {
+                    dev.fido2 = Some(parse_ykman_fido_info(&fido_out, &dev.firmware));
+                }
+                if dev.enabled_apps.contains(&YubiKeyApp::OpenPgp)
+                    && let Ok(pgp_out) =
+                        run_argv_with_stdin("ykman", &["--device", serial, "openpgp", "info"], None)
+                {
+                    dev.openpgp = Some(parse_ykman_openpgp_info(&pgp_out));
+                }
+                found.push(dev);
             }
         }
     }
 
     // 2. Probe OpenPGP via `gpg --no-tty --batch --card-status --with-colons`
-    // (enriches or serves as fallback when ykman is absent).
+    // (enriches cardholder/sigcount or serves as fallback when ykman is absent).
     if let Ok(gpg_out) = run_argv_with_stdin("gpg", GPG_CARD_STATUS_ARGS, None)
         && let Some(mut gpg_dev) = parse_gpg_card_status_colons(&gpg_out)
     {
         if let Some(existing) = found.iter_mut().find(|d| d.serial == gpg_dev.serial) {
-            existing.openpgp = gpg_dev.openpgp;
+            match (&mut existing.openpgp, gpg_dev.openpgp) {
+                (Some(yk_pgp), Some(gpg_pgp)) => {
+                    yk_pgp.cardholder_name = gpg_pgp.cardholder_name;
+                    yk_pgp.login_data = gpg_pgp.login_data;
+                    yk_pgp.public_key_url = gpg_pgp.public_key_url;
+                    yk_pgp.signature_counter = gpg_pgp.signature_counter;
+                    if gpg_pgp.kdf_enabled {
+                        yk_pgp.kdf_enabled = true;
+                    }
+                    for gpg_slot in gpg_pgp.slots {
+                        if let Some(target) = yk_pgp
+                            .slots
+                            .iter_mut()
+                            .find(|s| s.slot_id == gpg_slot.slot_id)
+                            && target.fingerprint.is_none()
+                            && gpg_slot.fingerprint.is_some()
+                        {
+                            target.occupied = gpg_slot.occupied;
+                            target.fingerprint = gpg_slot.fingerprint;
+                            target.algorithm = gpg_slot.algorithm;
+                        }
+                    }
+                }
+                (None, Some(gpg_pgp)) => {
+                    existing.openpgp = Some(gpg_pgp);
+                }
+                _ => {}
+            }
         } else {
             enrich_from_linux_usb_sysfs(&mut gpg_dev);
             found.push(gpg_dev);
@@ -602,6 +884,7 @@ pub fn live_set_openpgp_touch(
             ));
         }
     };
+    release_gpg_scdaemon_card();
     let stdin_data = SecretText::new(format!("{}\n", admin_pin.expose_secret()));
     run_argv_with_stdin(
         "ykman",
@@ -624,11 +907,14 @@ pub fn live_set_openpgp_touch(
 
 /// Executes live OpenPGP KDF enablement via headless GnuPG (`--no-tty --command-fd 0 --pinentry-mode loopback --card-edit`).
 pub fn live_enable_openpgp_kdf(admin_pin: &SecretText) -> Result<String> {
+    release_gpg_scdaemon_card();
     let script = SecretText::new(format!(
         "admin\nkdf-setup\n{}\nquit\n",
         admin_pin.expose_secret()
     ));
-    run_argv_with_stdin("gpg", GPG_ENABLE_KDF_ARGS, Some(&script))?;
+    let res = run_argv_with_stdin("gpg", GPG_ENABLE_KDF_ARGS, Some(&script));
+    release_gpg_scdaemon_card();
+    res?;
     Ok("Live OpenPGP KDF setup completed via GnuPG.".into())
 }
 
@@ -637,14 +923,64 @@ pub fn live_change_openpgp_user_pin(
     current_pin: &SecretText,
     new_pin: &SecretText,
 ) -> Result<String> {
+    release_gpg_scdaemon_card();
     let script = SecretText::new(format!(
         "1\n{}\n{}\n{}\nq\n",
         current_pin.expose_secret(),
         new_pin.expose_secret(),
         new_pin.expose_secret()
     ));
-    run_argv_with_stdin("gpg", GPG_CHANGE_PIN_ARGS, Some(&script))?;
+    let res = run_argv_with_stdin("gpg", GPG_CHANGE_PIN_ARGS, Some(&script));
+    release_gpg_scdaemon_card();
+    res?;
     Ok("Live OpenPGP User PIN changed via GnuPG (PIN values never logged).".into())
+}
+
+/// Sets an initial FIDO2 PIN via `ykman --device <serial> fido access change-pin` with stdin piping.
+/// Non-TTY `ykman` reads exactly one line for the new PIN and never logs or places it in argv.
+pub fn live_set_fido2_pin(serial: &str, new_pin: &SecretText) -> Result<String> {
+    let s = validate_serial_arg(serial)?;
+    if new_pin.expose_secret().chars().count() < 4 {
+        return Err(YkgError::Validation(
+            "FIDO2 PIN must be at least 4 characters long.".into(),
+        ));
+    }
+    let stdin_data = SecretText::new(format!("{}\n", new_pin.expose_secret()));
+    run_argv_with_stdin(
+        "ykman",
+        &["--device", s, "fido", "access", "change-pin"],
+        Some(&stdin_data),
+    )?;
+    Ok(format!(
+        "Live FIDO2 PIN set on #{s} (PIN value never logged)."
+    ))
+}
+
+/// Changes an existing FIDO2 PIN via `ykman --device <serial> fido access change-pin` with stdin piping.
+pub fn live_change_fido2_pin(
+    serial: &str,
+    current_pin: &SecretText,
+    new_pin: &SecretText,
+) -> Result<String> {
+    let s = validate_serial_arg(serial)?;
+    if new_pin.expose_secret().chars().count() < 4 {
+        return Err(YkgError::Validation(
+            "New FIDO2 PIN must be at least 4 characters long.".into(),
+        ));
+    }
+    let stdin_data = SecretText::new(format!(
+        "{}\n{}\n",
+        current_pin.expose_secret(),
+        new_pin.expose_secret()
+    ));
+    run_argv_with_stdin(
+        "ykman",
+        &["--device", s, "fido", "access", "change-pin"],
+        Some(&stdin_data),
+    )?;
+    Ok(format!(
+        "Live FIDO2 PIN changed on #{s} (PIN values never logged)."
+    ))
 }
 
 /// Executes live application reset via `ykman` (after serial verification).
@@ -662,6 +998,7 @@ pub fn live_reset_application(serial: &str, app: YubiKeyApp) -> Result<String> {
             });
         }
     };
+    release_gpg_scdaemon_card();
     run_argv_with_stdin("ykman", &["--device", s, sub, "reset", "--force"], None)?;
     Ok(format!("Live {app} reset completed on #{s}."))
 }
@@ -765,5 +1102,79 @@ fpr:AAAABBBBCCCCDDDD111122223333444455556666::9999888877776666555544443333222211
             assert!(d.form_factor.contains("0407"));
             assert!(d.enabled_apps.contains(&YubiKeyApp::Fido2));
         }
+    }
+
+    #[test]
+    fn parses_ykman_fido_info_pin_unset_and_set() {
+        let fw = Version::new(5, 4, 3);
+        let unset_raw = "\
+PIN: Not set
+Minimum PIN length: 4
+Always Require UV: Off
+Credential storage remaining: 25
+Enterprise Attestation: Disabled
+";
+        let unset = parse_ykman_fido_info(unset_raw, &fw);
+        assert!(!unset.pin_set);
+        assert_eq!(unset.pin_retries, None);
+        assert_eq!(unset.min_pin_length, 4);
+        assert_eq!(unset.max_resident_credentials, 25);
+        assert_eq!(unset.ctap_version, "CTAP 2.1");
+        assert!(!unset.force_pin_change);
+
+        let set_raw = "\
+PIN: 8 attempt(s) remaining
+NOTE: The FIDO PIN is disabled and must be changed before it can be used!
+Minimum PIN length: 6
+Fingerprints: Registered, 5 attempt(s) remaining
+Credential storage remaining: 100
+Enterprise Attestation: Enabled
+";
+        let set = parse_ykman_fido_info(set_raw, &fw);
+        assert!(set.pin_set);
+        assert_eq!(set.pin_retries, Some(8));
+        assert!(set.force_pin_change);
+        assert_eq!(set.min_pin_length, 6);
+        assert_eq!(set.max_resident_credentials, 100);
+        assert!(set.enterprise_attestation_supported);
+        assert_eq!(set.uv_biometric_enrolled, Some(true));
+    }
+
+    #[test]
+    fn parses_ykman_openpgp_info_kdf_and_touch_policies() {
+        let raw = "\
+OpenPGP version:            3.4
+Application version:        5.4.3
+PIN tries remaining:        3
+Reset code tries remaining: 0
+Admin PIN tries remaining:  3
+Require PIN for signature:  True
+KDF enabled:                True
+
+Signature key:
+  Fingerprint:  AAAA BBBB CCCC DDDD
+  Touch policy: On
+
+Decryption key:
+  Fingerprint:  1111 2222 3333 4444
+  Touch policy: Cached
+
+Authentication key:
+  Fingerprint:  9999 8888 7777 6666
+  Touch policy: Fixed
+";
+        let pgp = parse_ykman_openpgp_info(raw);
+        assert_eq!(pgp.spec_version, "3.4");
+        assert!(pgp.kdf_enabled);
+        assert!(pgp.force_signature_pin);
+        assert_eq!(pgp.pin_retries.user_retries, 3);
+        assert_eq!(pgp.pin_retries.admin_or_puk_retries, Some(3));
+        assert_eq!(pgp.slots[0].touch_policy, TouchPolicy::On);
+        assert_eq!(pgp.slots[1].touch_policy, TouchPolicy::Cached);
+        assert_eq!(pgp.slots[2].touch_policy, TouchPolicy::Fixed);
+        assert_eq!(
+            pgp.slots[0].fingerprint.as_deref(),
+            Some("AAAABBBBCCCCDDDD")
+        );
     }
 }

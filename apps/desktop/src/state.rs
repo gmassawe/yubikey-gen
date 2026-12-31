@@ -36,8 +36,8 @@ use ykg_profiles::{
     load_custom_profiles_from_dir,
 };
 use ykg_provisioning::{
-    ExecutionApproval, ProvisioningExecutionReport, ProvisioningPlan, build_plan_from_profile,
-    build_reset_plan, execute_approved_plan, execute_dry_run,
+    ExecutionApproval, PlannedActionKind, ProvisioningExecutionReport, ProvisioningPlan,
+    build_plan_from_profile, build_reset_plan, execute_approved_plan, execute_dry_run,
 };
 use ykg_reporting::{
     ActivityLogEntry, LogLevel, build_sanitized_report, export_blank_passphrase_sheet_text,
@@ -1151,6 +1151,23 @@ impl YubiKeyGenApp {
                     self.status_notice = Some((true, "No setup plan is available.".into()));
                     return Task::none();
                 };
+                let requires_new_pin = plan.steps.iter().any(|s| {
+                    matches!(
+                        s.action,
+                        PlannedActionKind::SetFido2Pin | PlannedActionKind::ChangePin { .. }
+                    )
+                });
+                if requires_new_pin && self.wizard_new_pin.is_empty() {
+                    self.last_execution = None;
+                    self.wizard_step = 4;
+                    self.status_notice = Some((
+                        true,
+                        "Enter a new FIDO2 PIN below (PIN fields are cleared after each run for security), then click Next to apply.".into(),
+                    ));
+                    return Task::none();
+                }
+
+                self.last_execution = None;
                 let approval = ExecutionApproval {
                     plan_id: plan.plan_id,
                     confirmed_serial: plan.target_serial.clone(),
