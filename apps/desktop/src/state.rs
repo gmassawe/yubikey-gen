@@ -171,6 +171,7 @@ pub enum Message {
     WizardSetIdentityExpiry(String),
     WizardToggleAirGap(bool),
     ChooseOpenPgpPhoto,
+    OpenPgpPhotoPicked(Option<PathBuf>),
     ClearOpenPgpPhoto,
     WizardSetAdminPin(String),
     WizardSetNewFidoPin(String),
@@ -205,6 +206,7 @@ pub enum Message {
     GeneratePivCsrPlan,
     PivPemEditorAction(text_editor::Action),
     LoadPivPemFromFile,
+    PivPemFilePicked(Option<PathBuf>),
     InspectPivPem,
 
     // FIDO2 & SSH interactive controls
@@ -238,6 +240,7 @@ pub enum Message {
     PreviewReport(ReportFormat),
     ToggleReportRawView(bool),
     SaveReportToFile(ReportFormat),
+    ReportSaveCompleted(Option<Result<String, String>>),
 
     // Settings & Advisory Verification
     ToggleHotplugWatch(bool),
@@ -245,6 +248,7 @@ pub enum Message {
     SaveAdvisoryFeedUrl,
     SetAdvisoryPubKeyB64(String),
     VerifyAndLoadOfflineCatalog,
+    OfflineCatalogFilesPicked(Option<(PathBuf, PathBuf)>),
     RefreshDiagnostics,
     DismissNotice,
 }
@@ -1339,29 +1343,35 @@ impl YubiKeyGenApp {
             Message::WizardSetIdentityExpiry(v) => self.identity.expiry = v,
             Message::WizardToggleAirGap(v) => self.identity.prefer_air_gapped = v,
             Message::ChooseOpenPgpPhoto => {
-                if let Some(path) = rfd::FileDialog::new()
-                    .set_title("Select OpenPGP Photo ID (JPEG)")
-                    .add_filter("JPEG Image", &["jpg", "jpeg"])
-                    .pick_file()
-                {
-                    match validate_openpgp_photo_file(&path) {
-                        Ok(meta) => {
-                            self.identity.photo_id_path = Some(meta.path.clone());
-                            self.openpgp_photo_error = None;
-                            let notice = format!(
-                                "Attached '{}' ({:.1} KB) to OpenPGP plan. Remember to strip EXIF metadata before running 'addphoto'.",
-                                meta.file_name,
-                                meta.size_bytes as f64 / 1024.0
-                            );
-                            self.openpgp_photo_meta = Some(meta);
-                            self.status_notice = Some((false, notice));
-                        }
-                        Err(err) => {
-                            self.openpgp_photo_error = Some(format!("{err}"));
-                        }
-                    }
-                }
+                return Task::perform(
+                    async {
+                        rfd::AsyncFileDialog::new()
+                            .set_title("Select OpenPGP Photo ID (JPEG)")
+                            .add_filter("JPEG Image", &["jpg", "jpeg"])
+                            .pick_file()
+                            .await
+                            .map(|h| h.path().to_path_buf())
+                    },
+                    Message::OpenPgpPhotoPicked,
+                );
             }
+            Message::OpenPgpPhotoPicked(Some(path)) => match validate_openpgp_photo_file(&path) {
+                Ok(meta) => {
+                    self.identity.photo_id_path = Some(meta.path.clone());
+                    self.openpgp_photo_error = None;
+                    let notice = format!(
+                        "Attached '{}' ({:.1} KB) to OpenPGP plan. Remember to strip EXIF metadata before running 'addphoto'.",
+                        meta.file_name,
+                        meta.size_bytes as f64 / 1024.0
+                    );
+                    self.openpgp_photo_meta = Some(meta);
+                    self.status_notice = Some((false, notice));
+                }
+                Err(err) => {
+                    self.openpgp_photo_error = Some(format!("{err}"));
+                }
+            },
+            Message::OpenPgpPhotoPicked(None) => {}
             Message::ClearOpenPgpPhoto => {
                 self.identity.photo_id_path = None;
                 self.openpgp_photo_meta = None;
@@ -1657,37 +1667,40 @@ impl YubiKeyGenApp {
                 self.piv_pem_error = None;
             }
             Message::LoadPivPemFromFile => {
-                if let Some(path) = rfd::FileDialog::new()
-                    .set_title("Open Public X.509 Certificate or CSR (PEM)")
-                    .add_filter("PEM Files", &["pem", "crt", "cer", "csr"])
-                    .pick_file()
-                {
-                    match std::fs::read_to_string(&path) {
-                        Ok(content) => match inspect_public_pem(&content) {
-                            Ok(res) => {
-                                self.piv_pem_editor = text_editor::Content::with_text(&content);
-                                self.piv_pem_inspection = Some(res);
-                                self.piv_pem_error = None;
-                                self.status_notice = Some((
-                                    false,
-                                    format!(
-                                        "Inspected public certificate from {}.",
-                                        path.display()
-                                    ),
-                                ));
-                            }
-                            Err(err) => {
-                                self.piv_pem_inspection = None;
-                                self.piv_pem_editor = text_editor::Content::new();
-                                self.piv_pem_error = Some(format!("{err}"));
-                            }
-                        },
-                        Err(e) => {
-                            self.piv_pem_error = Some(format!("Unable to read file: {e}"));
-                        }
-                    }
-                }
+                return Task::perform(
+                    async {
+                        rfd::AsyncFileDialog::new()
+                            .set_title("Open Public X.509 Certificate or CSR (PEM)")
+                            .add_filter("PEM Files", &["pem", "crt", "cer", "csr"])
+                            .pick_file()
+                            .await
+                            .map(|h| h.path().to_path_buf())
+                    },
+                    Message::PivPemFilePicked,
+                );
             }
+            Message::PivPemFilePicked(Some(path)) => match std::fs::read_to_string(&path) {
+                Ok(content) => match inspect_public_pem(&content) {
+                    Ok(res) => {
+                        self.piv_pem_editor = text_editor::Content::with_text(&content);
+                        self.piv_pem_inspection = Some(res);
+                        self.piv_pem_error = None;
+                        self.status_notice = Some((
+                            false,
+                            format!("Inspected public certificate from {}.", path.display()),
+                        ));
+                    }
+                    Err(err) => {
+                        self.piv_pem_inspection = None;
+                        self.piv_pem_editor = text_editor::Content::new();
+                        self.piv_pem_error = Some(format!("{err}"));
+                    }
+                },
+                Err(e) => {
+                    self.piv_pem_error = Some(format!("Unable to read file: {e}"));
+                }
+            },
+            Message::PivPemFilePicked(None) => {}
             Message::InspectPivPem => {
                 let raw = self.piv_pem_editor.text();
                 match inspect_public_pem(&raw) {
@@ -1946,24 +1959,34 @@ impl YubiKeyGenApp {
                     ReportFormat::Json => ("json", "yubikey-gen-report.json"),
                     ReportFormat::Html => ("html", "yubikey-gen-report.html"),
                 };
-                if let Some(path) = rfd::FileDialog::new()
-                    .set_title("Save Sanitized Report")
-                    .set_file_name(default_name)
-                    .add_filter("Report", &[ext])
-                    .save_file()
-                {
-                    match std::fs::write(&path, &self.report_preview) {
-                        Ok(()) => {
-                            self.status_notice =
-                                Some((false, format!("Saved report to {}.", path.display())));
-                        }
-                        Err(e) => {
-                            self.status_notice =
-                                Some((true, format!("Unable to save report: {e}")));
-                        }
-                    }
-                }
+                let payload = self.report_preview.clone();
+                return Task::perform(
+                    async move {
+                        let handle = rfd::AsyncFileDialog::new()
+                            .set_title("Save Sanitized Report")
+                            .set_file_name(default_name)
+                            .add_filter("Report", &[ext])
+                            .save_file()
+                            .await?;
+                        let path_display = handle.path().display().to_string();
+                        Some(
+                            handle
+                                .write(payload.as_bytes())
+                                .await
+                                .map(|()| path_display)
+                                .map_err(|e| format!("Unable to save report: {e}")),
+                        )
+                    },
+                    Message::ReportSaveCompleted,
+                );
             }
+            Message::ReportSaveCompleted(Some(Ok(path))) => {
+                self.status_notice = Some((false, format!("Saved report to {path}.")));
+            }
+            Message::ReportSaveCompleted(Some(Err(err))) => {
+                self.status_notice = Some((true, err));
+            }
+            Message::ReportSaveCompleted(None) => {}
             Message::ToggleHotplugWatch(v) => {
                 self.hotplug_watch_enabled = v;
                 self.persist_preferences();
@@ -1998,21 +2021,28 @@ impl YubiKeyGenApp {
                     ));
                     return Task::none();
                 }
-                let Some(catalog_path) = rfd::FileDialog::new()
-                    .set_title("Select Signed Advisory Catalog JSON")
-                    .add_filter("JSON Catalog", &["json"])
-                    .pick_file()
-                else {
-                    return Task::none();
-                };
-                let Some(sig_path) = rfd::FileDialog::new()
-                    .set_title("Select Detached Base64 ML-DSA-87 Signature")
-                    .add_filter("Signature", &["sig", "txt", "b64"])
-                    .pick_file()
-                else {
-                    return Task::none();
-                };
-
+                return Task::perform(
+                    async {
+                        let catalog_path = rfd::AsyncFileDialog::new()
+                            .set_title("Select Signed Advisory Catalog JSON")
+                            .add_filter("JSON Catalog", &["json"])
+                            .pick_file()
+                            .await?
+                            .path()
+                            .to_path_buf();
+                        let sig_path = rfd::AsyncFileDialog::new()
+                            .set_title("Select Detached Base64 ML-DSA-87 Signature")
+                            .add_filter("Signature", &["sig", "txt", "b64"])
+                            .pick_file()
+                            .await?
+                            .path()
+                            .to_path_buf();
+                        Some((catalog_path, sig_path))
+                    },
+                    Message::OfflineCatalogFilesPicked,
+                );
+            }
+            Message::OfflineCatalogFilesPicked(Some((catalog_path, sig_path))) => {
                 match load_verified_local_catalog_b64_key(
                     &catalog_path,
                     &sig_path,
@@ -2035,6 +2065,7 @@ impl YubiKeyGenApp {
                     }
                 }
             }
+            Message::OfflineCatalogFilesPicked(None) => {}
             Message::RefreshDiagnostics => {
                 self.status_notice = Some((
                     false,
