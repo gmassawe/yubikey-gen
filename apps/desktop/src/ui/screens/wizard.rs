@@ -1040,9 +1040,7 @@ fn view_step_review(app: &YubiKeyGenApp) -> Element<'_, Message> {
 
 fn view_step_complete(app: &YubiKeyGenApp) -> Element<'_, Message> {
     let t = app.tokens();
-    let mut col = Column::new()
-        .spacing(SPACE_SM)
-        .push(section_heading(t, "Setup summary", None));
+    let mut left_col = Column::new().spacing(SPACE_SM);
 
     if let Some(exec) = &app.last_execution {
         let (tone, tag) = if exec.is_dry_run {
@@ -1052,10 +1050,10 @@ fn view_step_complete(app: &YubiKeyGenApp) -> Element<'_, Message> {
         } else {
             (SemanticTone::Warning, "Attention needed")
         };
-        col = col.push(status_banner(t, tone, tag, &exec.post_verify_summary, None));
+        left_col = left_col.push(status_banner(t, tone, tag, &exec.post_verify_summary, None));
         for (i, rec) in exec.step_results.iter().enumerate() {
             if i > 0 {
-                col = col.push(divider(t));
+                left_col = left_col.push(divider(t));
             }
             let (badge, btone) = if rec.is_dry_run {
                 ("Preview", SemanticTone::Info)
@@ -1064,7 +1062,7 @@ fn view_step_complete(app: &YubiKeyGenApp) -> Element<'_, Message> {
             } else {
                 ("Failed", SemanticTone::Error)
             };
-            col = col.push(
+            left_col = left_col.push(
                 row![
                     status_tag(t, badge, btone),
                     column![
@@ -1084,132 +1082,262 @@ fn view_step_complete(app: &YubiKeyGenApp) -> Element<'_, Message> {
             );
         }
     } else {
-        col = col.push(
+        left_col = left_col.push(
             text("Go back to Review and run Preview changes or Apply changes.")
                 .size(TEXT_BODY)
                 .color(t.text_muted),
         );
     }
 
-    let mut actions = Row::new().spacing(SPACE_SM);
+    // Build tailored "What to do next" guidance on the right column so users always know
+    // exact follow-up steps (next YubiKey swap, offline OpenPGP key loading, FIDO2/SSH enrollment).
+    let mut next_col = Column::new().spacing(SPACE_XS).push(
+        text("What to do next")
+            .font(FONT_UI_SEMIBOLD)
+            .size(TEXT_SUPPORTING)
+            .color(t.text_primary),
+    );
+
+    let profile = app.profiles.iter().find(|p| p.id == app.wizard_profile_id);
+    let uses_openpgp = profile.is_some_and(|p| p.required_apps.contains(&YubiKeyApp::OpenPgp));
+    let uses_fido2 = profile.is_some_and(|p| p.required_apps.contains(&YubiKeyApp::Fido2));
+    let uses_piv = profile.is_some_and(|p| p.required_apps.contains(&YubiKeyApp::Piv));
+
     if let Some(exec) = &app.last_execution {
         if exec.is_dry_run {
-            if app.wizard_target_key_count > 1 {
-                col = col.push(status_banner(
+            next_col = next_col.push(
+                text(format!(
+                    "No hardware changes were written to #{}. Click Back to Step 5, confirm the target checkbox, and click Apply changes.",
+                    exec.target_serial
+                ))
+                .size(TEXT_CAPTION)
+                .color(t.text_secondary),
+            );
+        } else if !exec.completed_all {
+            next_col = next_col
+                .push(
+                    text("Review the failed step on the left, confirm you have the right PIN for this YubiKey (or reset it on Step 1 if starting fresh), then retry.")
+                        .size(TEXT_CAPTION)
+                        .color(t.text_secondary),
+                )
+                .push(
+                    button(
+                        text("Retry this key (Step 4)")
+                            .font(FONT_UI_SEMIBOLD)
+                            .size(TEXT_SUPPORTING),
+                    )
+                    .padding([8, 14])
+                    .width(Length::Fill)
+                    .style(primary_button_style(t))
+                    .on_press(Message::WizardGoToStep(4)),
+                );
+        } else if app.wizard_target_key_count > 1
+            && app.wizard_current_key_index < app.wizard_target_key_count
+        {
+            let next_idx = app.wizard_current_key_index + 1;
+            let total = app.wizard_target_key_count;
+            next_col = next_col
+                .push(status_banner(
                     t,
-                    SemanticTone::Info,
-                    "Preview only",
+                    SemanticTone::Success,
+                    &format!("Key {} of {total} finished", app.wizard_current_key_index),
                     &format!(
-                        "No changes were written to YubiKey {} of {} (#{}). Click Back to apply changes to this YubiKey before inserting the next one.",
-                        app.wizard_current_key_index,
-                        app.wizard_target_key_count,
+                        "Unplug #{}, insert YubiKey {next_idx} of {total}, then click below.",
                         exec.target_serial
                     ),
                     None,
-                ));
-            }
-        } else if exec.completed_all {
-            if app.wizard_target_key_count > 1
-                && app.wizard_current_key_index < app.wizard_target_key_count
-            {
-                let next_idx = app.wizard_current_key_index + 1;
-                col = col.push(status_banner(
-                    t,
-                    SemanticTone::Success,
-                    &format!(
-                        "YubiKey {} of {} complete - ready for next key",
-                        app.wizard_current_key_index, app.wizard_target_key_count
-                    ),
-                    &format!(
-                        "YubiKey #{} is finished. Unplug #{}, insert YubiKey {} of {}, and click 'Insert & Configure YubiKey {} of {}' below.",
-                        exec.target_serial,
-                        exec.target_serial,
-                        next_idx,
-                        app.wizard_target_key_count,
-                        next_idx,
-                        app.wizard_target_key_count
-                    ),
-                    None,
-                ));
-                actions = actions.push(
+                ))
+                .push(
+                    text(format!(
+                        "1. Unplug YubiKey #{} and plug in YubiKey {next_idx} of {total}.",
+                        exec.target_serial
+                    ))
+                    .size(TEXT_CAPTION)
+                    .color(t.text_secondary),
+                )
+                .push(
+                    text(format!(
+                        "2. Click the button below (then Refresh if needed) to apply the same baseline settings to Key {next_idx}."
+                    ))
+                    .size(TEXT_CAPTION)
+                    .color(t.text_secondary),
+                )
+                .push(
+                    text(format!(
+                        "3. After all {total} keys finish, you will get the final checklist for OpenPGP subkey loading and FIDO2/SSH account enrollment."
+                    ))
+                    .size(TEXT_CAPTION)
+                    .color(t.text_muted),
+                )
+                .push(
                     button(
-                        text(format!(
-                            "Insert & Configure YubiKey {next_idx} of {}",
-                            app.wizard_target_key_count
-                        ))
-                        .font(FONT_UI_SEMIBOLD)
-                        .size(TEXT_BODY),
+                        text(format!("Insert & Configure YubiKey {next_idx} of {total}"))
+                            .font(FONT_UI_SEMIBOLD)
+                            .size(TEXT_SUPPORTING),
                     )
-                    .padding([8, 16])
+                    .padding([9, 14])
+                    .width(Length::Fill)
                     .style(primary_button_style(t))
                     .on_press(Message::WizardAdvanceToNextYubiKey),
                 );
-            } else if app.wizard_target_key_count > 1 {
+        } else {
+            // Final key (or single key) completed successfully!
+            if app.wizard_target_key_count > 1 {
                 let all_serials = app
                     .wizard_provisioned_serials
                     .iter()
                     .map(|s| format!("#{s}"))
                     .collect::<Vec<_>>()
                     .join(", ");
-                col = col.push(status_banner(
+                next_col = next_col.push(status_banner(
                     t,
                     SemanticTone::Success,
-                    &format!("All {} YubiKeys completed", app.wizard_target_key_count),
-                    &format!(
-                        "Completed setup for all {} keys in this session ({all_serials}). You can now load OpenPGP subkeys across keys or export a sanitized report.",
-                        app.wizard_target_key_count
-                    ),
+                    &format!("All {} YubiKeys ready", app.wizard_target_key_count),
+                    &format!("Baseline security applied to {all_serials}."),
                     None,
                 ));
             }
-        } else {
-            actions = actions.push(
-                button(
-                    text("Retry this key (Step 4)")
-                        .font(FONT_UI_SEMIBOLD)
-                        .size(TEXT_BODY),
-                )
-                .padding([8, 16])
-                .style(primary_button_style(t))
-                .on_press(Message::WizardGoToStep(4)),
-            );
-        }
-    }
-    if app.wizard_target_key_count > 1 {
-        actions = actions.push(
-            button(
-                text("Open multi-key OpenPGP subkey loader")
-                    .font(FONT_UI_MEDIUM)
-                    .size(TEXT_SUPPORTING),
-            )
-            .padding([8, 14])
-            .style(secondary_button_style(t))
-            .on_press(Message::SelectAppTab(AppTab::OpenPgp)),
-        );
-    }
-    actions = actions
-        .push(
-            button(
-                text("Open reports")
-                    .font(FONT_UI_MEDIUM)
-                    .size(TEXT_SUPPORTING),
-            )
-            .padding([8, 14])
-            .style(secondary_button_style(t))
-            .on_press(Message::SelectProfilesReportsTab(
-                ProfilesReportsTab::ReportsLog,
-            )),
-        )
-        .push(
-            button(
-                text("Backup and recovery")
-                    .font(FONT_UI_MEDIUM)
-                    .size(TEXT_SUPPORTING),
-            )
-            .padding([8, 14])
-            .style(secondary_button_style(t))
-            .on_press(Message::Navigate(NavPage::BackupRecovery)),
-        );
 
-    col.push(actions).into()
+            let mut step_num = 1u8;
+            if uses_openpgp {
+                let openpgp_desc = if app.wizard_target_key_count > 1 {
+                    format!(
+                        "{step_num}. Generate & load shared OpenPGP keys: create your offline master key + backup, load the same subkeys onto all {} YubiKeys, and change default OpenPGP PINs (123456 / 12345678).",
+                        app.wizard_target_key_count
+                    )
+                } else {
+                    format!(
+                        "{step_num}. Generate & load OpenPGP keys: create your offline master key + backup, transfer subkeys to this YubiKey, and change default PINs (123456 / 12345678)."
+                    )
+                };
+                next_col = next_col
+                    .push(
+                        text(openpgp_desc)
+                            .size(TEXT_CAPTION)
+                            .color(t.text_secondary),
+                    )
+                    .push(
+                        button(
+                            text(if app.wizard_target_key_count > 1 {
+                                "Open OpenPGP & multi-key loader"
+                            } else {
+                                "Open OpenPGP key setup"
+                            })
+                            .font(FONT_UI_SEMIBOLD)
+                            .size(TEXT_CAPTION),
+                        )
+                        .padding([7, 12])
+                        .width(Length::Fill)
+                        .style(primary_button_style(t))
+                        .on_press(Message::SelectAppTab(AppTab::OpenPgp)),
+                    );
+                step_num += 1;
+            }
+            if uses_fido2 {
+                let fido_desc = if app.wizard_target_key_count > 1 {
+                    format!(
+                        "{step_num}. Enroll FIDO2 & SSH on each key separately: FIDO2 keys cannot be copied, so register all {} YubiKeys on GitHub, Google, your password manager, and generate hardware SSH -sk keys.",
+                        app.wizard_target_key_count
+                    )
+                } else {
+                    format!(
+                        "{step_num}. Enroll FIDO2 passkeys & SSH -sk keys: register this YubiKey on your accounts and generate hardware SSH keys."
+                    )
+                };
+                next_col = next_col
+                    .push(text(fido_desc).size(TEXT_CAPTION).color(t.text_secondary))
+                    .push(
+                        button(
+                            text("Open FIDO2 & SSH")
+                                .font(FONT_UI_MEDIUM)
+                                .size(TEXT_CAPTION),
+                        )
+                        .padding([6, 12])
+                        .width(Length::Fill)
+                        .style(secondary_button_style(t))
+                        .on_press(Message::SelectAppTab(AppTab::Fido)),
+                    );
+                step_num += 1;
+            }
+            if uses_piv {
+                next_col = next_col
+                    .push(
+                        text(format!(
+                            "{step_num}. Issue PIV certificates: generate a CSR and import smart card certificates for each YubiKey."
+                        ))
+                        .size(TEXT_CAPTION)
+                        .color(t.text_secondary),
+                    )
+                    .push(
+                        button(
+                            text("Open PIV setup")
+                                .font(FONT_UI_MEDIUM)
+                                .size(TEXT_CAPTION),
+                        )
+                        .padding([6, 12])
+                        .width(Length::Fill)
+                        .style(secondary_button_style(t))
+                        .on_press(Message::SelectAppTab(AppTab::Piv)),
+                    );
+                step_num += 1;
+            }
+            next_col = next_col
+                .push(
+                    text(format!(
+                        "{step_num}. Save a sanitized setup report and store your backup YubiKey in a separate physical location."
+                    ))
+                    .size(TEXT_CAPTION)
+                    .color(t.text_muted),
+                )
+                .push(
+                    row![
+                        button(
+                            text("Open reports")
+                                .font(FONT_UI_MEDIUM)
+                                .size(TEXT_CAPTION),
+                        )
+                        .padding([6, 10])
+                        .width(Length::Fill)
+                        .style(secondary_button_style(t))
+                        .on_press(Message::SelectProfilesReportsTab(
+                            ProfilesReportsTab::ReportsLog,
+                        )),
+                        button(
+                            text("Backup & recovery")
+                                .font(FONT_UI_MEDIUM)
+                                .size(TEXT_CAPTION),
+                        )
+                        .padding([6, 10])
+                        .width(Length::Fill)
+                        .style(secondary_button_style(t))
+                        .on_press(Message::Navigate(NavPage::BackupRecovery)),
+                    ]
+                    .spacing(SPACE_XS),
+                );
+        }
+    } else {
+        next_col = next_col.push(
+            text("Run Preview changes or Apply changes on Step 5 to see your follow-up checklist here.")
+                .size(TEXT_CAPTION)
+                .color(t.text_muted),
+        );
+    }
+
+    let next_panel = container(next_col)
+        .padding(14)
+        .width(Length::FillPortion(5))
+        .style(inset_panel_style(t));
+
+    column![
+        section_heading(
+            t,
+            "Setup summary",
+            Some("Verified hardware results and exact next steps to finish configuring your YubiKey(s)."),
+        ),
+        row![left_col.width(Length::FillPortion(6)), next_panel]
+            .spacing(SPACE_MD)
+            .align_y(Alignment::Start),
+    ]
+    .spacing(SPACE_SM)
+    .into()
 }

@@ -24,7 +24,7 @@
 3. Choose a hardware-supported algorithm, enter identity details, and optionally attach a validated JPEG Photo ID (recommended `240x288` px, under `16 KB`; embedded in your public OpenPGP key via `addphoto`, not YubiKey hardware).
 4. Enter PINs and confirm touch policies.
 5. Run **Preview changes** to inspect every planned operation without modifying hardware.
-6. Approve the target serial number to apply changes. If configuring multiple YubiKeys, select **Swap to YubiKey 2 of N** on the summary screen, unplug the first key, plug in your backup key, refresh, and repeat with the same settings.
+6. Approve the target serial number to apply changes. If configuring multiple YubiKeys, click **Insert & Configure YubiKey 2 of N** on the Step 6 summary screen, unplug the first key, plug in your backup key, click **Refresh**, and repeat with the same settings. Once all keys finish, follow the numbered **What to do next** checklist on Step 6 to load shared OpenPGP subkeys, enroll each key with FIDO2/SSH services, and export a sanitized setup report.
 
 ## 4. Loading Shared OpenPGP Subkeys onto Multiple YubiKeys
 
