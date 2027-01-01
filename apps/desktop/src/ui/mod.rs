@@ -21,8 +21,8 @@ use iced::widget::{
 };
 use iced::{Alignment, Element, Length};
 use ykg_advisories::AdvisorySeverity;
-use ykg_core::ThemePreference;
-use ykg_provisioning::REQUIRED_RESET_PHRASE;
+use ykg_core::{ThemePreference, YubiKeyApp};
+use ykg_provisioning::{PlannedActionKind, REQUIRED_RESET_PHRASE};
 
 pub const GITHUB_REPO_URL: &str = "https://github.com/gmassawe/yubikey-gen";
 
@@ -427,10 +427,27 @@ impl YubiKeyGenApp {
     ) -> Element<'a, Message> {
         let t = self.tokens();
         let expected_phrase = format!("{REQUIRED_RESET_PHRASE} {}", plan.target_serial);
+        let is_fido_reset = plan.steps.iter().any(|s| {
+            matches!(
+                s.action,
+                PlannedActionKind::ResetApplication {
+                    app: YubiKeyApp::Fido2
+                }
+            )
+        });
         let step_desc = plan
             .steps
             .first()
-            .map(|s| format!("{}\n{}", s.current_state_summary, s.consequences))
+            .map(|s| {
+                if is_fido_reset {
+                    format!(
+                        "{}\n{}\nHardware requirement: FIDO2 reset only works within 5 seconds of plugging in the YubiKey and requires touching the key when it blinks. Unplug and re-insert this YubiKey right before clicking Erase application data.",
+                        s.current_state_summary, s.consequences
+                    )
+                } else {
+                    format!("{}\n{}", s.current_state_summary, s.consequences)
+                }
+            })
             .unwrap_or_default();
 
         container(

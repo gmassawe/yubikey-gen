@@ -16,7 +16,7 @@ use iced::widget::{
     Column, Row, Space, button, checkbox, column, container, row, text, text_input,
 };
 use iced::{Alignment, Element, Length};
-use ykg_core::CryptoAlgorithm;
+use ykg_core::{CryptoAlgorithm, YubiKeyApp};
 use ykg_provisioning::{DryRunCapability, OperationRisk};
 
 pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
@@ -111,7 +111,18 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
     let mut right_controls = Row::new().spacing(SPACE_XS).align_y(Alignment::Center);
     match step {
         1 => {
-            let mut next_btn = button(text("Continue").font(FONT_UI_SEMIBOLD).size(TEXT_BODY))
+            let label = if app.wizard_target_key_count > 1
+                && !app.wizard_provisioned_serials.is_empty()
+                && !app.wizard_step1_blocked()
+            {
+                format!(
+                    "Continue with YubiKey {} of {}",
+                    app.wizard_current_key_index, app.wizard_target_key_count
+                )
+            } else {
+                "Continue".to_string()
+            };
+            let mut next_btn = button(text(label).font(FONT_UI_SEMIBOLD).size(TEXT_BODY))
                 .padding([8, 18])
                 .style(primary_button_style(t));
             if !app.wizard_step1_blocked() {
@@ -280,13 +291,27 @@ fn view_step_device(app: &YubiKeyGenApp) -> Element<'_, Message> {
 
     if let Some(dev) = app.selected_device() {
         let already_done = app.wizard_provisioned_serials.contains(&dev.serial);
-        if app.wizard_awaiting_key_swap || already_done {
+        if already_done {
             right_col = right_col.push(status_banner(
                 t,
                 SemanticTone::Warning,
                 "Insert next YubiKey",
                 &format!(
-                    "YubiKey #{} is already done. Unplug it, insert YubiKey {} of {}, and click Refresh in the top bar.",
+                    "YubiKey #{} was already completed in this session. Unplug it, insert YubiKey {} of {}, and click Refresh in the top bar.",
+                    dev.serial, app.wizard_current_key_index, app.wizard_target_key_count
+                ),
+                None,
+            ));
+        } else if app.wizard_target_key_count > 1 && !app.wizard_provisioned_serials.is_empty() {
+            right_col = right_col.push(status_banner(
+                t,
+                SemanticTone::Success,
+                &format!(
+                    "YubiKey {} of {} detected",
+                    app.wizard_current_key_index, app.wizard_target_key_count
+                ),
+                &format!(
+                    "YubiKey #{} is connected and ready. Click 'Continue with YubiKey {} of {}' below to proceed.",
                     dev.serial, app.wizard_current_key_index, app.wizard_target_key_count
                 ),
                 None,
@@ -301,6 +326,51 @@ fn view_step_device(app: &YubiKeyGenApp) -> Element<'_, Message> {
             ]
             .spacing(SPACE_XS),
         );
+
+        let existing_cfg = YubiKeyGenApp::detect_existing_device_config(dev);
+        if !already_done && !existing_cfg.is_empty() {
+            let mut reset_row = Row::new().spacing(6).align_y(Alignment::Center);
+            if dev.supported_apps.contains(&YubiKeyApp::OpenPgp) {
+                reset_row = reset_row.push(
+                    button(
+                        text("Reset OpenPGP")
+                            .font(FONT_UI_MEDIUM)
+                            .size(TEXT_CAPTION),
+                    )
+                    .padding([5, 10])
+                    .style(secondary_button_style(t))
+                    .on_press(Message::PrepareResetPlan(YubiKeyApp::OpenPgp)),
+                );
+            }
+            if dev.supported_apps.contains(&YubiKeyApp::Fido2) {
+                reset_row = reset_row.push(
+                    button(text("Reset FIDO2").font(FONT_UI_MEDIUM).size(TEXT_CAPTION))
+                        .padding([5, 10])
+                        .style(secondary_button_style(t))
+                        .on_press(Message::PrepareResetPlan(YubiKeyApp::Fido2)),
+                );
+            }
+            if dev.supported_apps.contains(&YubiKeyApp::Piv) {
+                reset_row = reset_row.push(
+                    button(text("Reset PIV").font(FONT_UI_MEDIUM).size(TEXT_CAPTION))
+                        .padding([5, 10])
+                        .style(secondary_button_style(t))
+                        .on_press(Message::PrepareResetPlan(YubiKeyApp::Piv)),
+                );
+            }
+            right_col = right_col
+                .push(status_banner(
+                    t,
+                    SemanticTone::Warning,
+                    "Previously used YubiKey",
+                    &format!(
+                        "{}. You can continue with this key's current PINs, or reset an application below to start clean with factory defaults (OpenPGP Admin PIN: 12345678).",
+                        existing_cfg.join("; ")
+                    ),
+                    None,
+                ))
+                .push(reset_row);
+        }
 
         if let Some(caps) = &app.capabilities
             && !caps.limitations.is_empty()

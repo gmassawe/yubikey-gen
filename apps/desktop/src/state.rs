@@ -752,17 +752,50 @@ impl YubiKeyGenApp {
             }
         }
 
+        let was_awaiting_swap = self.wizard_awaiting_key_swap;
         self.devices = discovered;
         let keep_existing = self
             .selected_serial
             .as_ref()
             .is_some_and(|s| self.devices.iter().any(|d| &d.serial == s));
-        if !keep_existing {
+        if was_awaiting_swap {
+            if let Some(next_dev) = self
+                .devices
+                .iter()
+                .find(|d| !self.wizard_provisioned_serials.contains(&d.serial))
+            {
+                self.selected_serial = Some(next_dev.serial.clone());
+                self.pending_reset_plan = None;
+            } else if !keep_existing {
+                self.selected_serial = self.devices.first().map(|d| d.serial.clone());
+                self.pending_reset_plan = None;
+            }
+        } else if !keep_existing {
             self.selected_serial = self.devices.first().map(|d| d.serial.clone());
             self.pending_reset_plan = None;
         }
+
+        let mut swapped_to_new_key: Option<(String, String)> = None;
+        if let Some(active_dev) = self.selected_device().cloned()
+            && !self.wizard_provisioned_serials.contains(&active_dev.serial)
+        {
+            if self.wizard_awaiting_key_swap {
+                self.wizard_awaiting_key_swap = false;
+                swapped_to_new_key =
+                    Some((active_dev.model.to_string(), active_dev.serial.clone()));
+            }
+            if !self.wizard_provisioned_serials.is_empty() && self.wizard_target_key_count > 1 {
+                let expected_idx = ((self.wizard_provisioned_serials.len() as u8) + 1)
+                    .min(self.wizard_target_key_count);
+                if self.wizard_current_key_index < expected_idx {
+                    self.wizard_current_key_index = expected_idx;
+                }
+            }
+        }
+
         self.sync_backup_compare_default();
         self.recompute_device_assessments();
+        self.rebuild_wizard_plan();
         self.recompute_report_preview(self.report_preview_format);
         self.activity_log.insert(
             0,
@@ -780,7 +813,15 @@ impl YubiKeyGenApp {
                 format!("Detected {} connected YubiKey(s).", self.devices.len()),
             ),
         );
-        if announce {
+        if let Some((model, serial)) = swapped_to_new_key {
+            self.status_notice = Some((
+                false,
+                format!(
+                    "YubiKey {} of {} detected: {} (#{}). Ready to continue setup.",
+                    self.wizard_current_key_index, self.wizard_target_key_count, model, serial
+                ),
+            ));
+        } else if announce {
             self.status_notice = if self.devices.is_empty() {
                 Some((
                     false,
@@ -991,7 +1032,55 @@ impl YubiKeyGenApp {
         let Some(dev) = self.selected_device() else {
             return true;
         };
-        self.wizard_awaiting_key_swap || self.wizard_provisioned_serials.contains(&dev.serial)
+        self.wizard_provisioned_serials.contains(&dev.serial)
+    }
+
+    /// Summarizes existing on-device configuration (keys, PINs, KDF, touch policies) so users
+    /// setting up a previously used YubiKey can choose to keep settings or reset before continuing.
+    pub fn detect_existing_device_config(dev: &YubiKeyDevice) -> Vec<String> {
+        let mut items = Vec::new();
+        if let Some(pgp) = &dev.openpgp {
+            if pgp.kdf_enabled {
+                items.push("OpenPGP KDF is already enabled".into());
+            }
+            let occupied = pgp.slots.iter().filter(|s| s.occupied).count();
+            if occupied > 0 {
+                items.push(format!("OpenPGP has {occupied} occupied key slot(s)"));
+            }
+            if pgp
+                .slots
+                .iter()
+                .any(|s| !matches!(s.touch_policy, TouchPolicy::Off | TouchPolicy::NotSupported))
+            {
+                items.push("OpenPGP touch policies are already configured".into());
+            }
+            if pgp.pin_retries.admin_or_puk_retries.is_some_and(|r| r < 3) {
+                items.push(
+                    "OpenPGP Admin PIN has reduced retries (custom Admin PIN may be set)".into(),
+                );
+            }
+        }
+        if let Some(fido) = &dev.fido2 {
+            if fido.pin_set {
+                items.push("FIDO2 PIN is already set".into());
+            }
+            if !fido.resident_credentials.is_empty() {
+                items.push(format!(
+                    "FIDO2 has {} discoverable credential(s)",
+                    fido.resident_credentials.len()
+                ));
+            }
+        }
+        if let Some(piv) = &dev.piv {
+            let occupied = piv.slots.iter().filter(|s| s.occupied).count();
+            if occupied > 0 {
+                items.push(format!("PIV has {occupied} occupied slot(s)"));
+            }
+            if !piv.management_key_default {
+                items.push("PIV uses a custom management key".into());
+            }
+        }
+        items
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
@@ -1086,8 +1175,18 @@ impl YubiKeyGenApp {
                 if self.wizard_provisioned_serials.is_empty() {
                     self.wizard_current_key_index = 1;
                     self.wizard_awaiting_key_swap = false;
-                } else if self.wizard_current_key_index > clamped {
-                    self.wizard_current_key_index = clamped;
+                } else {
+                    let next_idx = ((self.wizard_provisioned_serials.len() as u8) + 1).min(clamped);
+                    if self.wizard_current_key_index < next_idx {
+                        self.wizard_current_key_index = next_idx;
+                    } else if self.wizard_current_key_index > clamped {
+                        self.wizard_current_key_index = clamped;
+                    }
+                    if let Some(dev) = self.selected_device()
+                        && !self.wizard_provisioned_serials.contains(&dev.serial)
+                    {
+                        self.wizard_awaiting_key_swap = false;
+                    }
                 }
                 self.subkey_loader_count = clamped;
             }
@@ -2256,5 +2355,32 @@ mod tests {
         assert!(app.wizard_admin_pin.is_empty());
         assert!(app.wizard_new_pin.is_empty());
         assert!(app.wizard_provisioned_serials.is_empty());
+    }
+
+    #[test]
+    fn live_scan_clears_key_swap_gate_and_detects_existing_config() {
+        let (mut app, _) = YubiKeyGenApp::boot_for_test(false);
+        let key1 = app.devices[0].clone();
+        let key2 = app.devices[1].clone();
+
+        app.backend_mode = BackendMode::LiveHardware;
+        app.wizard_target_key_count = 2;
+        app.wizard_current_key_index = 1;
+        app.wizard_provisioned_serials.push(key1.serial.clone());
+        app.wizard_awaiting_key_swap = true;
+        app.devices = vec![key1.clone()];
+        app.selected_serial = Some(key1.serial.clone());
+        assert!(app.wizard_step1_blocked());
+
+        // Simulate unplugging key1, plugging in key2, and clicking Refresh
+        app.apply_live_scan_results(false, true, vec![key2.clone()]);
+        assert!(!app.wizard_awaiting_key_swap);
+        assert!(!app.wizard_step1_blocked());
+        assert_eq!(app.wizard_current_key_index, 2);
+        assert_eq!(app.selected_serial.as_deref(), Some(key2.serial.as_str()));
+
+        // Fixture 14829011 has existing OpenPGP/FIDO2 config; detector should report it
+        let existing = YubiKeyGenApp::detect_existing_device_config(&key1);
+        assert!(!existing.is_empty());
     }
 }
