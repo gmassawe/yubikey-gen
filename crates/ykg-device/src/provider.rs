@@ -476,7 +476,7 @@ impl DeviceProvider for SystemDeviceProvider {
         serial: &str,
         request: DeviceOperationRequest,
     ) -> Result<DeviceOperationResult> {
-        let _verified = self.inspect_device(serial)?;
+        let verified = self.inspect_device(serial)?;
         match request {
             DeviceOperationRequest::SetOpenPgpTouchPolicy {
                 slot_id,
@@ -520,6 +520,33 @@ impl DeviceProvider for SystemDeviceProvider {
                     detail,
                 })
             }
+            DeviceOperationRequest::SetFido2Pin { new_pin } => {
+                if verified.fido2.as_ref().is_some_and(|f| f.pin_set) {
+                    return Err(YkgError::Validation(
+                        "A FIDO2 PIN is already set on this YubiKey. Use Change PIN instead of Set FIDO2 PIN.".into(),
+                    ));
+                }
+                let detail = system_adapter::live_set_fido2_pin(serial, &new_pin)?;
+                Ok(DeviceOperationResult {
+                    target_serial: serial.to_string(),
+                    operation_summary: "Set initial FIDO2 PIN".into(),
+                    verified: true,
+                    detail,
+                })
+            }
+            DeviceOperationRequest::ChangePin {
+                app: YubiKeyApp::Fido2,
+                current_pin,
+                new_pin,
+            } => {
+                let detail = system_adapter::live_change_fido2_pin(serial, &current_pin, &new_pin)?;
+                Ok(DeviceOperationResult {
+                    target_serial: serial.to_string(),
+                    operation_summary: "Changed FIDO2 PIN".into(),
+                    verified: true,
+                    detail,
+                })
+            }
             DeviceOperationRequest::ResetApplication {
                 app,
                 confirmed_serial,
@@ -540,7 +567,7 @@ impl DeviceProvider for SystemDeviceProvider {
             _ => Err(YkgError::ExternalToolUnavailable {
                 tool: "ykman / native PC/SC driver".into(),
                 hint: format!(
-                    "This live hardware mutation on #{serial} requires ykman or native PC/SC driver support. Use Dry-Run Preview or Demo Fixtures to validate workflows safely."
+                    "This live hardware mutation on #{serial} is not wired via ykman in this build. Use Preview changes to validate workflows safely."
                 ),
             }),
         }

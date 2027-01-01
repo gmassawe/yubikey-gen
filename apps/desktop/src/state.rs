@@ -36,12 +36,12 @@ use ykg_profiles::{
     load_custom_profiles_from_dir,
 };
 use ykg_provisioning::{
-    ExecutionApproval, ProvisioningExecutionReport, ProvisioningPlan, build_plan_from_profile,
-    build_reset_plan, execute_approved_plan, execute_dry_run,
+    ExecutionApproval, PlannedActionKind, ProvisioningExecutionReport, ProvisioningPlan,
+    build_plan_from_profile, build_reset_plan, execute_approved_plan, execute_dry_run,
 };
 use ykg_reporting::{
-    ActivityLogEntry, LogLevel, build_sanitized_report, export_blank_passphrase_sheet_text,
-    export_html, export_json, export_markdown,
+    ActivityLogEntry, LogLevel, SanitizedDeviceReport, build_sanitized_report,
+    export_blank_passphrase_sheet_text, export_html, export_json, export_markdown,
 };
 
 /// Task-oriented sidebar destinations.
@@ -157,11 +157,13 @@ pub enum Message {
     WizardSetKeyCount(u8),
     WizardStartMultiKeySetup(u8),
     WizardAdvanceToNextYubiKey,
-    WizardResetMultiKeySession,
+    WizardCancelAndRestart,
+    WizardGoToStep(u8),
     WizardSelectProfile(String),
     WizardSetAlgorithm(CryptoAlgorithm),
     WizardTogglePivKeygen(bool),
     WizardStepNext,
+    WizardStepNextPreviewOnly,
     WizardStepBack,
     WizardSetIdentityName(String),
     WizardSetIdentityEmail(String),
@@ -169,6 +171,7 @@ pub enum Message {
     WizardSetIdentityExpiry(String),
     WizardToggleAirGap(bool),
     ChooseOpenPgpPhoto,
+    OpenPgpPhotoPicked(Option<PathBuf>),
     ClearOpenPgpPhoto,
     WizardSetAdminPin(String),
     WizardSetNewFidoPin(String),
@@ -203,6 +206,7 @@ pub enum Message {
     GeneratePivCsrPlan,
     PivPemEditorAction(text_editor::Action),
     LoadPivPemFromFile,
+    PivPemFilePicked(Option<PathBuf>),
     InspectPivPem,
 
     // FIDO2 & SSH interactive controls
@@ -234,7 +238,9 @@ pub enum Message {
     RunGpgCardStubSwitch,
     ToggleRedactSerial(bool),
     PreviewReport(ReportFormat),
+    ToggleReportRawView(bool),
     SaveReportToFile(ReportFormat),
+    ReportSaveCompleted(Option<Result<String, String>>),
 
     // Settings & Advisory Verification
     ToggleHotplugWatch(bool),
@@ -242,6 +248,7 @@ pub enum Message {
     SaveAdvisoryFeedUrl,
     SetAdvisoryPubKeyB64(String),
     VerifyAndLoadOfflineCatalog,
+    OfflineCatalogFilesPicked(Option<(PathBuf, PathBuf)>),
     RefreshDiagnostics,
     DismissNotice,
 }
@@ -351,8 +358,10 @@ pub struct YubiKeyGenApp {
     // Backup & Reporting
     pub ephemeral_passphrase: Option<SecretText>,
     pub redact_serial_in_reports: bool,
+    pub report_data: Option<SanitizedDeviceReport>,
     pub report_preview: String,
     pub report_preview_format: ReportFormat,
+    pub report_show_raw: bool,
 
     pub settings_path_display: String,
     pub data_dir_display: String,
@@ -535,8 +544,10 @@ impl YubiKeyGenApp {
             reset_acknowledged: false,
             ephemeral_passphrase: None,
             redact_serial_in_reports: prefs.redact_serial_in_reports,
+            report_data: None,
             report_preview: String::new(),
             report_preview_format: ReportFormat::Markdown,
+            report_show_raw: false,
             settings_path_display,
             data_dir_display,
             log_dir_display,
@@ -750,17 +761,50 @@ impl YubiKeyGenApp {
             }
         }
 
+        let was_awaiting_swap = self.wizard_awaiting_key_swap;
         self.devices = discovered;
         let keep_existing = self
             .selected_serial
             .as_ref()
             .is_some_and(|s| self.devices.iter().any(|d| &d.serial == s));
-        if !keep_existing {
+        if was_awaiting_swap {
+            if let Some(next_dev) = self
+                .devices
+                .iter()
+                .find(|d| !self.wizard_provisioned_serials.contains(&d.serial))
+            {
+                self.selected_serial = Some(next_dev.serial.clone());
+                self.pending_reset_plan = None;
+            } else if !keep_existing {
+                self.selected_serial = self.devices.first().map(|d| d.serial.clone());
+                self.pending_reset_plan = None;
+            }
+        } else if !keep_existing {
             self.selected_serial = self.devices.first().map(|d| d.serial.clone());
             self.pending_reset_plan = None;
         }
+
+        let mut swapped_to_new_key: Option<(String, String)> = None;
+        if let Some(active_dev) = self.selected_device().cloned()
+            && !self.wizard_provisioned_serials.contains(&active_dev.serial)
+        {
+            if self.wizard_awaiting_key_swap {
+                self.wizard_awaiting_key_swap = false;
+                swapped_to_new_key =
+                    Some((active_dev.model.to_string(), active_dev.serial.clone()));
+            }
+            if !self.wizard_provisioned_serials.is_empty() && self.wizard_target_key_count > 1 {
+                let expected_idx = ((self.wizard_provisioned_serials.len() as u8) + 1)
+                    .min(self.wizard_target_key_count);
+                if self.wizard_current_key_index < expected_idx {
+                    self.wizard_current_key_index = expected_idx;
+                }
+            }
+        }
+
         self.sync_backup_compare_default();
         self.recompute_device_assessments();
+        self.rebuild_wizard_plan();
         self.recompute_report_preview(self.report_preview_format);
         self.activity_log.insert(
             0,
@@ -778,7 +822,15 @@ impl YubiKeyGenApp {
                 format!("Detected {} connected YubiKey(s).", self.devices.len()),
             ),
         );
-        if announce {
+        if let Some((model, serial)) = swapped_to_new_key {
+            self.status_notice = Some((
+                false,
+                format!(
+                    "YubiKey {} of {} detected: {} (#{}). Ready to continue setup.",
+                    self.wizard_current_key_index, self.wizard_target_key_count, model, serial
+                ),
+            ));
+        } else if announce {
             self.status_notice = if self.devices.is_empty() {
                 Some((
                     false,
@@ -793,7 +845,7 @@ impl YubiKeyGenApp {
         }
     }
 
-    fn refresh_current_mode_task(&mut self) -> Task<Message> {
+    fn refresh_current_mode_task(&mut self, announce: bool) -> Task<Message> {
         match self.backend_mode {
             #[cfg(test)]
             BackendMode::MockFixtures => {
@@ -801,7 +853,7 @@ impl YubiKeyGenApp {
                 self.recompute_report_preview(self.report_preview_format);
                 Task::none()
             }
-            BackendMode::LiveHardware => self.spawn_live_scan(false, true),
+            BackendMode::LiveHardware => self.spawn_live_scan(false, announce),
         }
     }
 
@@ -882,6 +934,7 @@ impl YubiKeyGenApp {
     fn recompute_report_preview(&mut self, fmt: ReportFormat) {
         self.report_preview_format = fmt;
         let Some(dev) = self.selected_device().cloned() else {
+            self.report_data = None;
             self.report_preview =
                 "Connect a YubiKey to preview and export a sanitized configuration report.".into();
             return;
@@ -908,6 +961,137 @@ impl YubiKeyGenApp {
             ReportFormat::Json => export_json(&report).unwrap_or_else(|e| format!("Error: {e}")),
             ReportFormat::Html => export_html(&report),
         };
+        self.report_data = Some(report);
+    }
+
+    /// Returns whether the active wizard plan requires an OpenPGP Admin PIN.
+    pub fn wizard_requires_openpgp_admin_pin(&self) -> bool {
+        self.current_plan.as_ref().is_some_and(|p| {
+            p.steps.iter().any(|s| {
+                matches!(
+                    s.action,
+                    PlannedActionKind::EnableOpenPgpKdf
+                        | PlannedActionKind::SetOpenPgpTouchPolicy { .. }
+                )
+            })
+        })
+    }
+
+    /// Returns whether the active wizard plan requires setting an initial FIDO2 PIN.
+    pub fn wizard_requires_fido2_pin(&self) -> bool {
+        self.current_plan.as_ref().is_some_and(|p| {
+            p.steps
+                .iter()
+                .any(|s| matches!(s.action, PlannedActionKind::SetFido2Pin))
+        })
+    }
+
+    /// Minimum FIDO2 PIN length reported by the selected device (CTAP2 default is 4).
+    pub fn wizard_min_fido2_pin_len(&self) -> usize {
+        self.selected_device()
+            .and_then(|d| d.fido2.as_ref())
+            .map(|f| usize::from(f.min_pin_length.max(4)))
+            .unwrap_or(4)
+    }
+
+    /// Returns an inline validation message for the OpenPGP Admin PIN on Step 4, if missing or too short.
+    pub fn wizard_admin_pin_error(&self) -> Option<String> {
+        if !self.wizard_requires_openpgp_admin_pin() {
+            return None;
+        }
+        let len = self.wizard_admin_pin.chars().count();
+        if len == 0 {
+            Some(
+                "Enter your OpenPGP Admin PIN (default on a brand-new YubiKey is 12345678).".into(),
+            )
+        } else if len < 8 {
+            Some(format!(
+                "OpenPGP Admin PIN must be at least 8 characters (currently {len})."
+            ))
+        } else {
+            None
+        }
+    }
+
+    /// Returns an inline validation message for the new FIDO2 PIN on Step 4, if missing or too short.
+    pub fn wizard_fido2_pin_error(&self) -> Option<String> {
+        if !self.wizard_requires_fido2_pin() {
+            return None;
+        }
+        let min_len = self.wizard_min_fido2_pin_len();
+        let len = self.wizard_new_pin.chars().count();
+        if len == 0 {
+            Some(format!(
+                "Enter a new FIDO2 PIN (at least {min_len} characters; 6+ recommended)."
+            ))
+        } else if len < min_len {
+            Some(format!(
+                "FIDO2 PIN must be at least {min_len} characters (currently {len})."
+            ))
+        } else {
+            None
+        }
+    }
+
+    /// Returns true if all credentials required to execute the current plan are present and valid.
+    pub fn wizard_credentials_valid(&self) -> bool {
+        self.wizard_admin_pin_error().is_none() && self.wizard_fido2_pin_error().is_none()
+    }
+
+    /// Returns true if Step 1 is currently blocked waiting for a connected or swapped YubiKey.
+    pub fn wizard_step1_blocked(&self) -> bool {
+        let Some(dev) = self.selected_device() else {
+            return true;
+        };
+        self.wizard_provisioned_serials.contains(&dev.serial)
+    }
+
+    /// Summarizes existing on-device configuration (keys, PINs, KDF, touch policies) so users
+    /// setting up a previously used YubiKey can choose to keep settings or reset before continuing.
+    pub fn detect_existing_device_config(dev: &YubiKeyDevice) -> Vec<String> {
+        let mut items = Vec::new();
+        if let Some(pgp) = &dev.openpgp {
+            if pgp.kdf_enabled {
+                items.push("OpenPGP KDF is already enabled".into());
+            }
+            let occupied = pgp.slots.iter().filter(|s| s.occupied).count();
+            if occupied > 0 {
+                items.push(format!("OpenPGP has {occupied} occupied key slot(s)"));
+            }
+            if pgp
+                .slots
+                .iter()
+                .any(|s| !matches!(s.touch_policy, TouchPolicy::Off | TouchPolicy::NotSupported))
+            {
+                items.push("OpenPGP touch policies are already configured".into());
+            }
+            if pgp.pin_retries.admin_or_puk_retries.is_some_and(|r| r < 3) {
+                items.push(
+                    "OpenPGP Admin PIN has reduced retries (custom Admin PIN may be set)".into(),
+                );
+            }
+        }
+        if let Some(fido) = &dev.fido2 {
+            if fido.pin_set {
+                items.push("FIDO2 PIN is already set".into());
+            }
+            if !fido.resident_credentials.is_empty() {
+                items.push(format!(
+                    "FIDO2 has {} discoverable credential(s)",
+                    fido.resident_credentials.len()
+                ));
+            }
+        }
+        if let Some(piv) = &dev.piv {
+            let occupied = piv.slots.iter().filter(|s| s.occupied).count();
+            if occupied > 0 {
+                items.push(format!("PIV has {occupied} occupied slot(s)"));
+            }
+            if !piv.management_key_default {
+                items.push("PIV uses a custom management key".into());
+            }
+        }
+        items
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
@@ -970,7 +1154,7 @@ impl YubiKeyGenApp {
                 self.show_technical_details = !self.show_technical_details;
             }
             Message::RefreshDevices => {
-                return self.refresh_current_mode_task();
+                return self.refresh_current_mode_task(true);
             }
             Message::HotplugTick => {
                 if self.backend_mode == BackendMode::LiveHardware {
@@ -999,8 +1183,21 @@ impl YubiKeyGenApp {
             Message::WizardSetKeyCount(count) => {
                 let clamped = count.clamp(1, 5);
                 self.wizard_target_key_count = clamped;
-                if self.wizard_current_key_index > clamped {
-                    self.wizard_current_key_index = clamped;
+                if self.wizard_provisioned_serials.is_empty() {
+                    self.wizard_current_key_index = 1;
+                    self.wizard_awaiting_key_swap = false;
+                } else {
+                    let next_idx = ((self.wizard_provisioned_serials.len() as u8) + 1).min(clamped);
+                    if self.wizard_current_key_index < next_idx {
+                        self.wizard_current_key_index = next_idx;
+                    } else if self.wizard_current_key_index > clamped {
+                        self.wizard_current_key_index = clamped;
+                    }
+                    if let Some(dev) = self.selected_device()
+                        && !self.wizard_provisioned_serials.contains(&dev.serial)
+                    {
+                        self.wizard_awaiting_key_swap = false;
+                    }
                 }
                 self.subkey_loader_count = clamped;
             }
@@ -1055,9 +1252,12 @@ impl YubiKeyGenApp {
                         self.wizard_current_key_index, self.wizard_target_key_count
                     ),
                 ));
-                return self.refresh_current_mode_task();
+                return self.refresh_current_mode_task(false);
             }
-            Message::WizardResetMultiKeySession => {
+            Message::WizardCancelAndRestart => {
+                self.wizard_admin_pin.clear();
+                self.wizard_new_pin.clear();
+                self.show_wizard_pins = false;
                 self.wizard_current_key_index = 1;
                 self.wizard_provisioned_serials.clear();
                 self.wizard_awaiting_key_swap = false;
@@ -1065,7 +1265,15 @@ impl YubiKeyGenApp {
                 self.wizard_acknowledged = false;
                 self.last_execution = None;
                 self.rebuild_wizard_plan();
-                self.status_notice = Some((false, "Multi-YubiKey setup session reset.".into()));
+                self.status_notice = Some((
+                    false,
+                    "Guided Setup canceled and reset to Step 1. No further changes were applied."
+                        .into(),
+                ));
+            }
+            Message::WizardGoToStep(target) => {
+                self.wizard_step = target.clamp(1, 6);
+                self.rebuild_wizard_plan();
             }
             Message::WizardSelectProfile(id) => {
                 self.wizard_profile_id = id;
@@ -1080,9 +1288,48 @@ impl YubiKeyGenApp {
                 self.rebuild_wizard_plan();
             }
             Message::WizardStepNext => {
-                if self.wizard_step < 6 {
+                if self.wizard_step == 1 && self.wizard_step1_blocked() {
+                    self.status_notice = Some((
+                        true,
+                        if self.selected_device().is_none() {
+                            "Connect a YubiKey and click Refresh before continuing.".into()
+                        } else {
+                            format!(
+                                "Unplug the already-configured YubiKey, insert YubiKey {} of {}, and click Refresh before continuing.",
+                                self.wizard_current_key_index, self.wizard_target_key_count
+                            )
+                        },
+                    ));
+                    return Task::none();
+                }
+                if self.wizard_step == 4 {
+                    self.rebuild_wizard_plan();
+                    if let Some(err) = self
+                        .wizard_fido2_pin_error()
+                        .or_else(|| self.wizard_admin_pin_error())
+                    {
+                        self.status_notice = Some((
+                            true,
+                            format!(
+                                "{err} Fix the PIN above, or choose 'Continue (Preview only)' to inspect the plan without writing to hardware."
+                            ),
+                        ));
+                        return Task::none();
+                    }
+                }
+                if self.wizard_step < 5 {
                     self.wizard_step += 1;
                     self.rebuild_wizard_plan();
+                }
+            }
+            Message::WizardStepNextPreviewOnly => {
+                if self.wizard_step == 4 {
+                    self.wizard_step = 5;
+                    self.rebuild_wizard_plan();
+                    self.status_notice = Some((
+                        false,
+                        "Proceeding to Step 5 for Preview only. Applying changes requires valid credentials.".into(),
+                    ));
                 }
             }
             Message::WizardStepBack => {
@@ -1096,29 +1343,35 @@ impl YubiKeyGenApp {
             Message::WizardSetIdentityExpiry(v) => self.identity.expiry = v,
             Message::WizardToggleAirGap(v) => self.identity.prefer_air_gapped = v,
             Message::ChooseOpenPgpPhoto => {
-                if let Some(path) = rfd::FileDialog::new()
-                    .set_title("Select OpenPGP Photo ID (JPEG)")
-                    .add_filter("JPEG Image", &["jpg", "jpeg"])
-                    .pick_file()
-                {
-                    match validate_openpgp_photo_file(&path) {
-                        Ok(meta) => {
-                            self.identity.photo_id_path = Some(meta.path.clone());
-                            self.openpgp_photo_error = None;
-                            let notice = format!(
-                                "Attached '{}' ({:.1} KB) to OpenPGP plan. Remember to strip EXIF metadata before running 'addphoto'.",
-                                meta.file_name,
-                                meta.size_bytes as f64 / 1024.0
-                            );
-                            self.openpgp_photo_meta = Some(meta);
-                            self.status_notice = Some((false, notice));
-                        }
-                        Err(err) => {
-                            self.openpgp_photo_error = Some(format!("{err}"));
-                        }
-                    }
-                }
+                return Task::perform(
+                    async {
+                        rfd::AsyncFileDialog::new()
+                            .set_title("Select OpenPGP Photo ID (JPEG)")
+                            .add_filter("JPEG Image", &["jpg", "jpeg"])
+                            .pick_file()
+                            .await
+                            .map(|h| h.path().to_path_buf())
+                    },
+                    Message::OpenPgpPhotoPicked,
+                );
             }
+            Message::OpenPgpPhotoPicked(Some(path)) => match validate_openpgp_photo_file(&path) {
+                Ok(meta) => {
+                    self.identity.photo_id_path = Some(meta.path.clone());
+                    self.openpgp_photo_error = None;
+                    let notice = format!(
+                        "Attached '{}' ({:.1} KB) to OpenPGP plan. Remember to strip EXIF metadata before running 'addphoto'.",
+                        meta.file_name,
+                        meta.size_bytes as f64 / 1024.0
+                    );
+                    self.openpgp_photo_meta = Some(meta);
+                    self.status_notice = Some((false, notice));
+                }
+                Err(err) => {
+                    self.openpgp_photo_error = Some(format!("{err}"));
+                }
+            },
+            Message::OpenPgpPhotoPicked(None) => {}
             Message::ClearOpenPgpPhoto => {
                 self.identity.photo_id_path = None;
                 self.openpgp_photo_meta = None;
@@ -1151,6 +1404,27 @@ impl YubiKeyGenApp {
                     self.status_notice = Some((true, "No setup plan is available.".into()));
                     return Task::none();
                 };
+                if !self.wizard_acknowledged {
+                    self.status_notice = Some((
+                        true,
+                        "Confirm the target YubiKey checkbox before applying changes.".into(),
+                    ));
+                    return Task::none();
+                }
+                if let Some(err) = self
+                    .wizard_admin_pin_error()
+                    .or_else(|| self.wizard_fido2_pin_error())
+                {
+                    self.last_execution = None;
+                    self.wizard_step = 4;
+                    self.status_notice = Some((
+                        true,
+                        format!("{err} (PIN fields are cleared after each run for security.)"),
+                    ));
+                    return Task::none();
+                }
+
+                self.last_execution = None;
                 let approval = ExecutionApproval {
                     plan_id: plan.plan_id,
                     confirmed_serial: plan.target_serial.clone(),
@@ -1195,7 +1469,7 @@ impl YubiKeyGenApp {
                             Some((!report.completed_all, report.post_verify_summary.clone()));
                         self.last_execution = Some(report);
                         self.wizard_step = 6;
-                        return self.refresh_current_mode_task();
+                        return self.refresh_current_mode_task(false);
                     }
                     Err(err) => {
                         self.status_notice = Some((true, format!("{err} {}", err.user_guidance())));
@@ -1393,37 +1667,40 @@ impl YubiKeyGenApp {
                 self.piv_pem_error = None;
             }
             Message::LoadPivPemFromFile => {
-                if let Some(path) = rfd::FileDialog::new()
-                    .set_title("Open Public X.509 Certificate or CSR (PEM)")
-                    .add_filter("PEM Files", &["pem", "crt", "cer", "csr"])
-                    .pick_file()
-                {
-                    match std::fs::read_to_string(&path) {
-                        Ok(content) => match inspect_public_pem(&content) {
-                            Ok(res) => {
-                                self.piv_pem_editor = text_editor::Content::with_text(&content);
-                                self.piv_pem_inspection = Some(res);
-                                self.piv_pem_error = None;
-                                self.status_notice = Some((
-                                    false,
-                                    format!(
-                                        "Inspected public certificate from {}.",
-                                        path.display()
-                                    ),
-                                ));
-                            }
-                            Err(err) => {
-                                self.piv_pem_inspection = None;
-                                self.piv_pem_editor = text_editor::Content::new();
-                                self.piv_pem_error = Some(format!("{err}"));
-                            }
-                        },
-                        Err(e) => {
-                            self.piv_pem_error = Some(format!("Unable to read file: {e}"));
-                        }
-                    }
-                }
+                return Task::perform(
+                    async {
+                        rfd::AsyncFileDialog::new()
+                            .set_title("Open Public X.509 Certificate or CSR (PEM)")
+                            .add_filter("PEM Files", &["pem", "crt", "cer", "csr"])
+                            .pick_file()
+                            .await
+                            .map(|h| h.path().to_path_buf())
+                    },
+                    Message::PivPemFilePicked,
+                );
             }
+            Message::PivPemFilePicked(Some(path)) => match std::fs::read_to_string(&path) {
+                Ok(content) => match inspect_public_pem(&content) {
+                    Ok(res) => {
+                        self.piv_pem_editor = text_editor::Content::with_text(&content);
+                        self.piv_pem_inspection = Some(res);
+                        self.piv_pem_error = None;
+                        self.status_notice = Some((
+                            false,
+                            format!("Inspected public certificate from {}.", path.display()),
+                        ));
+                    }
+                    Err(err) => {
+                        self.piv_pem_inspection = None;
+                        self.piv_pem_editor = text_editor::Content::new();
+                        self.piv_pem_error = Some(format!("{err}"));
+                    }
+                },
+                Err(e) => {
+                    self.piv_pem_error = Some(format!("Unable to read file: {e}"));
+                }
+            },
+            Message::PivPemFilePicked(None) => {}
             Message::InspectPivPem => {
                 let raw = self.piv_pem_editor.text();
                 match inspect_public_pem(&raw) {
@@ -1549,7 +1826,7 @@ impl YubiKeyGenApp {
                         self.reset_typed_phrase.clear();
                         self.reset_acknowledged = false;
                         self.status_notice = Some((false, report.post_verify_summary));
-                        return self.refresh_current_mode_task();
+                        return self.refresh_current_mode_task(false);
                     }
                     Err(err) => {
                         self.status_notice = Some((true, format!("{err}")));
@@ -1633,6 +1910,8 @@ impl YubiKeyGenApp {
             }
             Message::ExportBlankPassphraseSheet => {
                 let sheet = export_blank_passphrase_sheet_text();
+                self.report_data = None;
+                self.report_show_raw = true;
                 self.report_preview = sheet;
                 self.page = NavPage::ProfilesReports;
                 self.profiles_reports_tab = ProfilesReportsTab::ReportsLog;
@@ -1667,7 +1946,11 @@ impl YubiKeyGenApp {
                 self.recompute_report_preview(self.report_preview_format);
             }
             Message::PreviewReport(fmt) => {
+                self.report_show_raw = false;
                 self.recompute_report_preview(fmt);
+            }
+            Message::ToggleReportRawView(raw) => {
+                self.report_show_raw = raw;
             }
             Message::SaveReportToFile(fmt) => {
                 self.recompute_report_preview(fmt);
@@ -1676,24 +1959,34 @@ impl YubiKeyGenApp {
                     ReportFormat::Json => ("json", "yubikey-gen-report.json"),
                     ReportFormat::Html => ("html", "yubikey-gen-report.html"),
                 };
-                if let Some(path) = rfd::FileDialog::new()
-                    .set_title("Save Sanitized Report")
-                    .set_file_name(default_name)
-                    .add_filter("Report", &[ext])
-                    .save_file()
-                {
-                    match std::fs::write(&path, &self.report_preview) {
-                        Ok(()) => {
-                            self.status_notice =
-                                Some((false, format!("Saved report to {}.", path.display())));
-                        }
-                        Err(e) => {
-                            self.status_notice =
-                                Some((true, format!("Unable to save report: {e}")));
-                        }
-                    }
-                }
+                let payload = self.report_preview.clone();
+                return Task::perform(
+                    async move {
+                        let handle = rfd::AsyncFileDialog::new()
+                            .set_title("Save Sanitized Report")
+                            .set_file_name(default_name)
+                            .add_filter("Report", &[ext])
+                            .save_file()
+                            .await?;
+                        let path_display = handle.path().display().to_string();
+                        Some(
+                            handle
+                                .write(payload.as_bytes())
+                                .await
+                                .map(|()| path_display)
+                                .map_err(|e| format!("Unable to save report: {e}")),
+                        )
+                    },
+                    Message::ReportSaveCompleted,
+                );
             }
+            Message::ReportSaveCompleted(Some(Ok(path))) => {
+                self.status_notice = Some((false, format!("Saved report to {path}.")));
+            }
+            Message::ReportSaveCompleted(Some(Err(err))) => {
+                self.status_notice = Some((true, err));
+            }
+            Message::ReportSaveCompleted(None) => {}
             Message::ToggleHotplugWatch(v) => {
                 self.hotplug_watch_enabled = v;
                 self.persist_preferences();
@@ -1728,21 +2021,28 @@ impl YubiKeyGenApp {
                     ));
                     return Task::none();
                 }
-                let Some(catalog_path) = rfd::FileDialog::new()
-                    .set_title("Select Signed Advisory Catalog JSON")
-                    .add_filter("JSON Catalog", &["json"])
-                    .pick_file()
-                else {
-                    return Task::none();
-                };
-                let Some(sig_path) = rfd::FileDialog::new()
-                    .set_title("Select Detached Base64 ML-DSA-87 Signature")
-                    .add_filter("Signature", &["sig", "txt", "b64"])
-                    .pick_file()
-                else {
-                    return Task::none();
-                };
-
+                return Task::perform(
+                    async {
+                        let catalog_path = rfd::AsyncFileDialog::new()
+                            .set_title("Select Signed Advisory Catalog JSON")
+                            .add_filter("JSON Catalog", &["json"])
+                            .pick_file()
+                            .await?
+                            .path()
+                            .to_path_buf();
+                        let sig_path = rfd::AsyncFileDialog::new()
+                            .set_title("Select Detached Base64 ML-DSA-87 Signature")
+                            .add_filter("Signature", &["sig", "txt", "b64"])
+                            .pick_file()
+                            .await?
+                            .path()
+                            .to_path_buf();
+                        Some((catalog_path, sig_path))
+                    },
+                    Message::OfflineCatalogFilesPicked,
+                );
+            }
+            Message::OfflineCatalogFilesPicked(Some((catalog_path, sig_path))) => {
                 match load_verified_local_catalog_b64_key(
                     &catalog_path,
                     &sig_path,
@@ -1765,6 +2065,7 @@ impl YubiKeyGenApp {
                     }
                 }
             }
+            Message::OfflineCatalogFilesPicked(None) => {}
             Message::RefreshDiagnostics => {
                 self.status_notice = Some((
                     false,
@@ -2066,5 +2367,64 @@ mod tests {
             app.subkey_loader_plan.as_ref().map(|p| p.cards.len()),
             Some(3)
         );
+    }
+
+    #[test]
+    fn wizard_gates_invalid_credentials_and_supports_cancel_restart() {
+        let (mut app, _) = YubiKeyGenApp::boot_for_test(false);
+        // Select fixture 09412203 (OpenPGP + unset FIDO2 PIN) with Developer Workstation profile
+        app.select_serial("09412203".into());
+        let _ = app.update(Message::WizardSelectProfile("developer-workstation".into()));
+        let _ = app.update(Message::WizardGoToStep(4));
+        assert_eq!(app.wizard_step, 4);
+
+        // Missing PINs block normal Continue on Step 4
+        let _ = app.update(Message::WizardStepNext);
+        assert_eq!(app.wizard_step, 4);
+
+        // Explicit Preview-only override allows advancing to Step 5
+        let _ = app.update(Message::WizardStepNextPreviewOnly);
+        assert_eq!(app.wizard_step, 5);
+
+        // Go back to Step 4, supply valid PINs, then Continue succeeds
+        let _ = app.update(Message::WizardGoToStep(4));
+        let _ = app.update(Message::WizardSetAdminPin("12345678".into()));
+        let _ = app.update(Message::WizardSetNewFidoPin("654321".into()));
+        let _ = app.update(Message::WizardStepNext);
+        assert_eq!(app.wizard_step, 5);
+
+        // Cancel & Start Over clears PINs and resets back to Step 1
+        let _ = app.update(Message::WizardCancelAndRestart);
+        assert_eq!(app.wizard_step, 1);
+        assert!(app.wizard_admin_pin.is_empty());
+        assert!(app.wizard_new_pin.is_empty());
+        assert!(app.wizard_provisioned_serials.is_empty());
+    }
+
+    #[test]
+    fn live_scan_clears_key_swap_gate_and_detects_existing_config() {
+        let (mut app, _) = YubiKeyGenApp::boot_for_test(false);
+        let key1 = app.devices[0].clone();
+        let key2 = app.devices[1].clone();
+
+        app.backend_mode = BackendMode::LiveHardware;
+        app.wizard_target_key_count = 2;
+        app.wizard_current_key_index = 1;
+        app.wizard_provisioned_serials.push(key1.serial.clone());
+        app.wizard_awaiting_key_swap = true;
+        app.devices = vec![key1.clone()];
+        app.selected_serial = Some(key1.serial.clone());
+        assert!(app.wizard_step1_blocked());
+
+        // Simulate unplugging key1, plugging in key2, and clicking Refresh
+        app.apply_live_scan_results(false, true, vec![key2.clone()]);
+        assert!(!app.wizard_awaiting_key_swap);
+        assert!(!app.wizard_step1_blocked());
+        assert_eq!(app.wizard_current_key_index, 2);
+        assert_eq!(app.selected_serial.as_deref(), Some(key2.serial.as_str()));
+
+        // Fixture 14829011 has existing OpenPGP/FIDO2 config; detector should report it
+        let existing = YubiKeyGenApp::detect_existing_device_config(&key1);
+        assert!(!existing.is_empty());
     }
 }

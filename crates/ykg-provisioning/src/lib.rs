@@ -517,6 +517,50 @@ pub fn execute_approved_plan<P: DeviceProvider>(
         }
     }
 
+    // Pre-validate required credentials before executing any hardware step so a missing
+    // or invalid PIN never leaves earlier steps partially applied or guesses a default PIN.
+    let missing_admin_pin = approval
+        .admin_pin
+        .as_ref()
+        .is_none_or(|p| p.expose_secret().is_empty());
+    let missing_new_pin = approval
+        .new_pin
+        .as_ref()
+        .is_none_or(|p| p.expose_secret().is_empty());
+    for step in &plan.steps {
+        match &step.action {
+            PlannedActionKind::EnableOpenPgpKdf
+            | PlannedActionKind::SetOpenPgpTouchPolicy { .. }
+                if missing_admin_pin =>
+            {
+                return Err(YkgError::Validation(
+                    "OpenPGP Admin PIN must be supplied before executing (factory default on a new key is 12345678).".into(),
+                ));
+            }
+            PlannedActionKind::SetFido2Pin if missing_new_pin => {
+                return Err(YkgError::Validation(
+                    "FIDO2 PIN must be supplied before executing.".into(),
+                ));
+            }
+            PlannedActionKind::SetFido2Pin
+                if approval
+                    .new_pin
+                    .as_ref()
+                    .is_some_and(|p| p.expose_secret().chars().count() < 4) =>
+            {
+                return Err(YkgError::Validation(
+                    "FIDO2 PIN must be at least 4 characters long.".into(),
+                ));
+            }
+            PlannedActionKind::ChangePin { .. } if missing_new_pin => {
+                return Err(YkgError::Validation(
+                    "New PIN must be supplied to change PIN.".into(),
+                ));
+            }
+            _ => {}
+        }
+    }
+
     // Re-verify exact physical device presence before writing
     let _live_device = provider.inspect_device(&plan.target_serial)?;
 
@@ -776,6 +820,43 @@ mod tests {
                 assert_eq!(report.step_results.len(), 1);
                 assert!(!report.step_results[0].succeeded);
                 assert!(report.step_results[0].summary.contains("disconnected"));
+            }
+        }
+    }
+
+    #[test]
+    fn missing_fido2_pin_rejects_before_mutating_earlier_steps() {
+        let provider = MockDeviceProvider::default();
+        let dev = provider.inspect_device("09412203");
+        assert!(dev.is_ok());
+        if let Ok(d) = dev {
+            let profile = &builtin_profiles()[2]; // Developer Workstation (OpenPGP + FIDO2 PIN)
+            let policy = &builtin_policies()[1];
+            let plan =
+                build_plan_from_profile(&d, profile, policy, CryptoAlgorithm::NistP384, false);
+            assert!(
+                plan.steps
+                    .iter()
+                    .any(|s| matches!(s.action, PlannedActionKind::SetFido2Pin))
+            );
+            let approval = ExecutionApproval {
+                plan_id: plan.plan_id,
+                confirmed_serial: "09412203".into(),
+                acknowledged_irreversible: true,
+                typed_confirmation_phrase: None,
+                admin_pin: Some(SecretText::new("12345678")),
+                current_pin: None,
+                new_pin: None,
+                current_mgmt_key: None,
+                new_mgmt_key: None,
+            };
+            let res = execute_approved_plan(&provider, &plan, &approval);
+            assert!(matches!(res, Err(YkgError::Validation(_))));
+            // Ensure earlier OpenPGP KDF step was NOT executed before rejecting
+            let after = provider.inspect_device("09412203");
+            assert!(after.is_ok());
+            if let Ok(a) = after {
+                assert!(a.openpgp.is_some_and(|p| !p.kdf_enabled));
             }
         }
     }

@@ -6,7 +6,7 @@ use crate::ui::components::{
     copyable_value_row, divider, form_field, page_header, section_heading, settings_row, status_tag,
 };
 use crate::ui::theme::{
-    FONT_UI_MEDIUM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, SemanticTone, TEXT_BODY, TEXT_CAPTION,
+    FONT_UI_MEDIUM, SPACE_MD, SPACE_SM, SPACE_XS, SemanticTone, TEXT_BODY, TEXT_CAPTION,
     TEXT_SUPPORTING, input_style, secondary_button_style, surface_panel_style, tab_button_style,
     toggler_style,
 };
@@ -38,7 +38,7 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
             settings_row(
                 t,
                 "Theme",
-                "Choose Light, Dark, or follow your operating system preference automatically.",
+                "Choose Light, Dark, or follow your operating system preference.",
                 theme_picker.into(),
             ),
             divider(t),
@@ -52,7 +52,7 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
             settings_row(
                 t,
                 "Watch for USB YubiKey changes",
-                "Optional background poll every 8 seconds. Leave off to scan at startup and with Refresh (Ctrl+R) only, avoiding smart-card reader contention.",
+                "Optional 8-second poll. Leave off to scan at startup and with Refresh (Ctrl+R) only.",
                 toggler(app.hotplug_watch_enabled)
                     .style(toggler_style(t))
                     .on_toggle(Message::ToggleHotplugWatch)
@@ -62,17 +62,17 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
             form_field(
                 t,
                 "Advisory catalog source URL (HTTPS only)",
-                Some("Saved locally for reference. YubiKey Gen never fetches remote URLs automatically."),
+                Some("Saved locally for reference. Never fetched automatically."),
                 app.advisory_url_error.as_deref(),
                 row![
                     text_input("https://...", &app.advisory_feed_url_input)
                         .size(TEXT_BODY)
-                        .padding([9, 12])
+                        .padding([8, 11])
                         .style(input_style(t, app.advisory_url_error.is_some()))
                         .on_input(Message::SetAdvisoryFeedUrlInput)
                         .width(Length::Fill),
-                    button(text("Save URL").font(FONT_UI_MEDIUM).size(TEXT_BODY))
-                        .padding([9, 15])
+                    button(text("Save URL").font(FONT_UI_MEDIUM).size(TEXT_SUPPORTING))
+                        .padding([8, 14])
                         .style(secondary_button_style(t))
                         .on_press(Message::SaveAdvisoryFeedUrl),
                 ]
@@ -84,20 +84,20 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
             section_heading(
                 t,
                 "Local application directories",
-                Some("Only non-secret preferences and profiles are stored locally. PINs and private keys are never persisted."),
+                Some("Only non-secret preferences and profiles are stored locally."),
             ),
             copyable_value_row(t, "Settings file", &app.settings_path_display, "Settings path"),
             copyable_value_row(t, "Data directory", &app.data_dir_display, "Data directory"),
             copyable_value_row(t, "Logs directory", &app.log_dir_display, "Logs directory"),
         ]
-        .spacing(SPACE_MD),
+        .spacing(SPACE_SM),
     )
-    .padding(20)
-    .width(Length::Fill)
+    .padding(16)
+    .width(Length::FillPortion(6))
     .style(surface_panel_style(t));
 
     // Host diagnostics
-    let mut diag_col = Column::new().spacing(SPACE_SM).push(
+    let mut diag_col = Column::new().spacing(SPACE_XS).push(
         row![
             section_heading(
                 t,
@@ -111,9 +111,9 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
             button(
                 text("Re-run checks")
                     .font(FONT_UI_MEDIUM)
-                    .size(TEXT_SUPPORTING)
+                    .size(TEXT_CAPTION)
             )
-            .padding([7, 13])
+            .padding([6, 12])
             .style(secondary_button_style(t))
             .on_press(Message::RefreshDiagnostics),
         ]
@@ -140,16 +140,14 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
                     status_tag(t, tag, tone),
                     text(&chk.name)
                         .font(FONT_UI_MEDIUM)
-                        .size(TEXT_BODY)
+                        .size(TEXT_SUPPORTING)
                         .color(t.text_primary),
                 ]
                 .spacing(SPACE_XS)
                 .align_y(Alignment::Center),
-                text(&chk.detail)
-                    .size(TEXT_SUPPORTING)
-                    .color(t.text_secondary),
+                text(&chk.detail).size(TEXT_CAPTION).color(t.text_secondary),
             ]
-            .spacing(4);
+            .spacing(3);
             if let Some(rem) = &chk.remediation {
                 item = item.push(
                     text(format!("Next step: {rem}"))
@@ -168,8 +166,8 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
         );
     }
     let diag_panel = container(diag_col)
-        .padding(20)
-        .width(Length::Fill)
+        .padding(16)
+        .width(Length::FillPortion(5))
         .style(surface_panel_style(t));
 
     column![
@@ -179,10 +177,11 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
             "Configure appearance, hardware detection, local directories, and host diagnostics.",
             None,
         ),
-        general_panel,
-        diag_panel,
+        row![general_panel, diag_panel]
+            .spacing(SPACE_MD)
+            .align_y(Alignment::Start),
     ]
-    .spacing(SPACE_LG)
+    .spacing(SPACE_MD)
     .into()
 }
 

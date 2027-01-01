@@ -99,6 +99,12 @@ For full PIV, FIDO2, OATH, and reset operations on Ubuntu/Debian, install `ykman
 sudo apt update && sudo apt install -y pipx pcscd libpcsclite-dev swig gcc python3-dev && sudo systemctl enable --now pcscd.service && pipx install yubikey-manager && pipx ensurepath
 ```
 
+On GnuPG 2.4+ (including Ubuntu 24.04), configure `scdaemon` to share the card reader through `pcscd` so `gpg` and `ykman` do not conflict:
+
+```bash
+mkdir -p ~/.gnupg && chmod 700 ~/.gnupg && printf 'disable-ccid\npcsc-shared\n' >> ~/.gnupg/scdaemon.conf && gpgconf --kill scdaemon
+```
+
 See [docs/installation/linux.md](docs/installation/linux.md) for Fedora/RHEL (`.rpm`), openSUSE, and Arch Linux (`PKGBUILD`).
 
 ### macOS (Apple Silicon & Intel Universal)
