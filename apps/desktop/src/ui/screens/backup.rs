@@ -7,9 +7,9 @@ use crate::ui::components::{
     status_tag,
 };
 use crate::ui::theme::{
-    FONT_MONO_MEDIUM, FONT_UI_MEDIUM, FONT_UI_SEMIBOLD, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
-    SemanticTone, TEXT_BODY, TEXT_CAPTION, TEXT_SECTION, TEXT_SUPPORTING, banner_style,
-    primary_button_style, secondary_button_style, surface_panel_style, tab_button_style,
+    FONT_MONO_MEDIUM, FONT_UI_MEDIUM, FONT_UI_SEMIBOLD, SPACE_MD, SPACE_SM, SPACE_XS, SemanticTone,
+    TEXT_BODY, TEXT_CAPTION, TEXT_SECTION, TEXT_SUPPORTING, banner_style, primary_button_style,
+    secondary_button_style, surface_panel_style, tab_button_style,
 };
 use iced::widget::{Column, Row, button, column, container, row, text};
 use iced::{Alignment, Element, Length};
@@ -18,53 +18,53 @@ use ykg_device::compare_devices;
 pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
     let t = app.tokens();
 
-    let mut col = Column::new().spacing(SPACE_LG).push(page_header(
+    let mut col = Column::new().spacing(SPACE_MD).push(page_header(
         t,
         "Backup and Recovery",
         "Eliminate single points of failure with multi-key parity checks and offline recovery tools.",
         None,
     ));
 
-    // Honest non-cloning explanation + GnuPG stub switch
+    // Left top card: Honest non-cloning explanation + GnuPG stub switch
     let guidance = container(
         column![
             row![
-                status_tag(t, "Hardware limitation", SemanticTone::Warning),
+                status_tag(t, "Hardware rule", SemanticTone::Warning),
                 text("Hardware keys cannot be cloned")
                     .font(FONT_UI_SEMIBOLD)
                     .size(TEXT_BODY)
                     .color(t.text_primary),
             ]
-            .spacing(SPACE_SM)
+            .spacing(SPACE_XS)
             .align_y(Alignment::Center),
             text("- Private keys generated on a YubiKey cannot be extracted or copied to another key.")
-                .size(TEXT_BODY)
+                .size(TEXT_SUPPORTING)
                 .color(t.text_secondary),
-            text("- For FIDO2 passkeys and OpenSSH hardware keys, register your backup YubiKey separately on each service.")
-                .size(TEXT_BODY)
+            text("- Enroll backup YubiKeys separately for FIDO2 passkeys and OpenSSH hardware keys.")
+                .size(TEXT_SUPPORTING)
                 .color(t.text_secondary),
-            text("- For shared OpenPGP subkeys, create keys offline, keep encrypted backups in two physical locations, and load subkeys onto each YubiKey.")
-                .size(TEXT_BODY)
+            text("- For shared OpenPGP subkeys, create keys offline and load them onto each YubiKey.")
+                .size(TEXT_SUPPORTING)
                 .color(t.text_secondary),
             row![
                 button(
-                    text("Start multi-YubiKey setup (2+ keys)")
+                    text("Start multi-YubiKey setup (2+)")
                         .font(FONT_UI_SEMIBOLD)
-                        .size(TEXT_BODY)
+                        .size(TEXT_SUPPORTING)
                 )
-                .padding([9, 16])
+                .padding([8, 14])
                 .style(primary_button_style(t))
                 .on_press(Message::WizardStartMultiKeySetup(2)),
                 button(
-                    text("Open multi-key OpenPGP subkey loader")
+                    text("Multi-key OpenPGP loader")
                         .font(FONT_UI_MEDIUM)
-                        .size(TEXT_BODY)
+                        .size(TEXT_SUPPORTING)
                 )
-                .padding([9, 16])
+                .padding([8, 14])
                 .style(secondary_button_style(t))
                 .on_press(Message::SelectAppTab(AppTab::OpenPgp)),
             ]
-            .spacing(SPACE_SM),
+            .spacing(SPACE_XS),
             divider(t),
             copyable_code_block(
                 t,
@@ -75,22 +75,86 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
             button(
                 text("Run GnuPG card stub switch")
                     .font(FONT_UI_MEDIUM)
-                    .size(TEXT_BODY)
+                    .size(TEXT_SUPPORTING)
             )
-            .padding([9, 16])
+            .padding([8, 14])
             .style(secondary_button_style(t))
             .on_press(Message::RunGpgCardStubSwitch),
         ]
-        .spacing(SPACE_SM),
+        .spacing(SPACE_XS),
     )
-    .padding(20)
-    .width(Length::Fill)
+    .padding(16)
+    .width(Length::FillPortion(6))
     .style(surface_panel_style(t));
-    col = col.push(guidance);
 
-    // Side-by-side Primary vs Backup comparison
+    // Right top card: Ephemeral zeroizing passphrase helper
+    let mut pass_col = Column::new()
+        .spacing(SPACE_SM)
+        .push(section_heading(
+            t,
+            "Offline backup passphrase helper",
+            Some("24-character unambiguous passphrase in zeroizing memory (excludes I, O, U, S, 0, 1, 2, 5). Never saved or logged."),
+        ))
+        .push(
+            row![
+                button(
+                    text("Generate passphrase")
+                        .font(FONT_UI_SEMIBOLD)
+                        .size(TEXT_SUPPORTING)
+                )
+                .padding([8, 14])
+                .style(primary_button_style(t))
+                .on_press(Message::GenerateBackupPassphrase),
+                button(
+                    text("Clear")
+                        .font(FONT_UI_MEDIUM)
+                        .size(TEXT_SUPPORTING)
+                )
+                .padding([8, 12])
+                .style(secondary_button_style(t))
+                .on_press(Message::ClearBackupPassphrase),
+            ]
+            .spacing(SPACE_XS),
+        )
+        .push(
+            button(
+                text("Open blank printable sheet")
+                    .font(FONT_UI_MEDIUM)
+                    .size(TEXT_SUPPORTING)
+            )
+            .padding([8, 14])
+            .style(secondary_button_style(t))
+            .on_press(Message::ExportBlankPassphraseSheet),
+        );
+
+    if let Some(secret) = &app.ephemeral_passphrase {
+        pass_col = pass_col.push(
+            container(
+                text(secret.expose_secret())
+                    .font(FONT_MONO_MEDIUM)
+                    .size(TEXT_SECTION)
+                    .color(t.accent_text),
+            )
+            .padding(12)
+            .width(Length::Fill)
+            .style(banner_style(t, SemanticTone::Accent)),
+        );
+    }
+
+    let pass_panel = container(pass_col)
+        .padding(16)
+        .width(Length::FillPortion(5))
+        .style(surface_panel_style(t));
+
+    col = col.push(
+        row![guidance, pass_panel]
+            .spacing(SPACE_MD)
+            .align_y(Alignment::Start),
+    );
+
+    // Bottom full-width card: Side-by-side Primary vs Backup comparison
     if let Some(primary) = app.selected_device() {
-        let mut cmp_col = Column::new().spacing(SPACE_MD).push(section_heading(
+        let mut cmp_col = Column::new().spacing(SPACE_SM).push(section_heading(
             t,
             "Primary and backup capability comparison",
             Some("Verify that your backup YubiKey supports the same applications and capacity."),
@@ -136,95 +200,41 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
                     cmp_col = cmp_col.push(divider(t));
                 }
                 cmp_col = cmp_col.push(
-                    column![
-                        row![
+                    row![
+                        column![
                             text(crow.dimension)
                                 .font(FONT_UI_MEDIUM)
-                                .size(TEXT_BODY)
-                                .color(t.text_primary)
-                                .width(Length::FillPortion(3)),
-                            mono_badge(t, format!("Primary: {}", crow.primary_value)),
-                            mono_badge(t, format!("Backup: {}", crow.backup_value)),
-                            status_tag(
-                                t,
-                                if crow.compatible { "Compatible" } else { "Gap" },
-                                if crow.compatible {
-                                    SemanticTone::Success
-                                } else {
-                                    SemanticTone::Warning
-                                }
-                            ),
+                                .size(TEXT_SUPPORTING)
+                                .color(t.text_primary),
+                            text(crow.note).size(TEXT_CAPTION).color(t.text_muted),
                         ]
-                        .spacing(SPACE_XS)
-                        .align_y(Alignment::Center),
-                        text(crow.note).size(TEXT_CAPTION).color(t.text_muted),
+                        .spacing(2)
+                        .width(Length::Fill),
+                        mono_badge(t, format!("Primary: {}", crow.primary_value)),
+                        mono_badge(t, format!("Backup: {}", crow.backup_value)),
+                        status_tag(
+                            t,
+                            if crow.compatible { "Compatible" } else { "Gap" },
+                            if crow.compatible {
+                                SemanticTone::Success
+                            } else {
+                                SemanticTone::Warning
+                            }
+                        ),
                     ]
-                    .spacing(4),
+                    .spacing(SPACE_XS)
+                    .align_y(Alignment::Center),
                 );
             }
         }
 
         col = col.push(
             container(cmp_col)
-                .padding(20)
+                .padding(16)
                 .width(Length::Fill)
                 .style(surface_panel_style(t)),
         );
     }
 
-    // Ephemeral zeroizing passphrase helper
-    let mut pass_col = Column::new()
-        .spacing(SPACE_MD)
-        .push(section_heading(
-            t,
-            "Offline backup passphrase helper",
-            Some("Generates a 24-character unambiguous passphrase in zeroizing memory (excludes I, O, U, S, 0, 1, 2, 5). Never saved or logged."),
-        ))
-        .push(
-            row![
-                button(
-                    text("Generate passphrase")
-                        .font(FONT_UI_SEMIBOLD)
-                        .size(TEXT_BODY)
-                )
-                .padding([9, 16])
-                .style(primary_button_style(t))
-                .on_press(Message::GenerateBackupPassphrase),
-                button(text("Clear from memory").font(FONT_UI_MEDIUM).size(TEXT_BODY))
-                    .padding([9, 16])
-                    .style(secondary_button_style(t))
-                    .on_press(Message::ClearBackupPassphrase),
-                button(
-                    text("Open blank printable sheet")
-                        .font(FONT_UI_MEDIUM)
-                        .size(TEXT_BODY)
-                )
-                .padding([9, 16])
-                .style(secondary_button_style(t))
-                .on_press(Message::ExportBlankPassphraseSheet),
-            ]
-            .spacing(SPACE_SM),
-        );
-
-    if let Some(secret) = &app.ephemeral_passphrase {
-        pass_col = pass_col.push(
-            container(
-                text(secret.expose_secret())
-                    .font(FONT_MONO_MEDIUM)
-                    .size(TEXT_SECTION)
-                    .color(t.accent_text),
-            )
-            .padding(14)
-            .width(Length::Fill)
-            .style(banner_style(t, SemanticTone::Accent)),
-        );
-    }
-
-    col.push(
-        container(pass_col)
-            .padding(20)
-            .width(Length::Fill)
-            .style(surface_panel_style(t)),
-    )
-    .into()
+    col.into()
 }

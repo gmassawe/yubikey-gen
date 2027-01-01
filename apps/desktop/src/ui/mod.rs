@@ -44,8 +44,8 @@ impl YubiKeyGenApp {
         };
 
         let mut content_col = Column::new()
-            .spacing(SPACE_MD)
-            .padding([20, 24])
+            .spacing(SPACE_SM)
+            .padding([14, 20])
             .width(Length::Fill);
 
         if let Some((is_err, msg)) = &self.status_notice {

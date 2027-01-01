@@ -795,7 +795,7 @@ impl YubiKeyGenApp {
         }
     }
 
-    fn refresh_current_mode_task(&mut self) -> Task<Message> {
+    fn refresh_current_mode_task(&mut self, announce: bool) -> Task<Message> {
         match self.backend_mode {
             #[cfg(test)]
             BackendMode::MockFixtures => {
@@ -803,7 +803,7 @@ impl YubiKeyGenApp {
                 self.recompute_report_preview(self.report_preview_format);
                 Task::none()
             }
-            BackendMode::LiveHardware => self.spawn_live_scan(false, true),
+            BackendMode::LiveHardware => self.spawn_live_scan(false, announce),
         }
     }
 
@@ -1054,7 +1054,7 @@ impl YubiKeyGenApp {
                 self.show_technical_details = !self.show_technical_details;
             }
             Message::RefreshDevices => {
-                return self.refresh_current_mode_task();
+                return self.refresh_current_mode_task(true);
             }
             Message::HotplugTick => {
                 if self.backend_mode == BackendMode::LiveHardware {
@@ -1142,7 +1142,7 @@ impl YubiKeyGenApp {
                         self.wizard_current_key_index, self.wizard_target_key_count
                     ),
                 ));
-                return self.refresh_current_mode_task();
+                return self.refresh_current_mode_task(false);
             }
             Message::WizardCancelAndRestart => {
                 self.wizard_admin_pin.clear();
@@ -1353,7 +1353,7 @@ impl YubiKeyGenApp {
                             Some((!report.completed_all, report.post_verify_summary.clone()));
                         self.last_execution = Some(report);
                         self.wizard_step = 6;
-                        return self.refresh_current_mode_task();
+                        return self.refresh_current_mode_task(false);
                     }
                     Err(err) => {
                         self.status_notice = Some((true, format!("{err} {}", err.user_guidance())));
@@ -1707,7 +1707,7 @@ impl YubiKeyGenApp {
                         self.reset_typed_phrase.clear();
                         self.reset_acknowledged = false;
                         self.status_notice = Some((false, report.post_verify_summary));
-                        return self.refresh_current_mode_task();
+                        return self.refresh_current_mode_task(false);
                     }
                     Err(err) => {
                         self.status_notice = Some((true, format!("{err}")));
