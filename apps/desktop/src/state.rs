@@ -40,8 +40,8 @@ use ykg_provisioning::{
     build_plan_from_profile, build_reset_plan, execute_approved_plan, execute_dry_run,
 };
 use ykg_reporting::{
-    ActivityLogEntry, LogLevel, build_sanitized_report, export_blank_passphrase_sheet_text,
-    export_html, export_json, export_markdown,
+    ActivityLogEntry, LogLevel, SanitizedDeviceReport, build_sanitized_report,
+    export_blank_passphrase_sheet_text, export_html, export_json, export_markdown,
 };
 
 /// Task-oriented sidebar destinations.
@@ -236,6 +236,7 @@ pub enum Message {
     RunGpgCardStubSwitch,
     ToggleRedactSerial(bool),
     PreviewReport(ReportFormat),
+    ToggleReportRawView(bool),
     SaveReportToFile(ReportFormat),
 
     // Settings & Advisory Verification
@@ -353,8 +354,10 @@ pub struct YubiKeyGenApp {
     // Backup & Reporting
     pub ephemeral_passphrase: Option<SecretText>,
     pub redact_serial_in_reports: bool,
+    pub report_data: Option<SanitizedDeviceReport>,
     pub report_preview: String,
     pub report_preview_format: ReportFormat,
+    pub report_show_raw: bool,
 
     pub settings_path_display: String,
     pub data_dir_display: String,
@@ -537,8 +540,10 @@ impl YubiKeyGenApp {
             reset_acknowledged: false,
             ephemeral_passphrase: None,
             redact_serial_in_reports: prefs.redact_serial_in_reports,
+            report_data: None,
             report_preview: String::new(),
             report_preview_format: ReportFormat::Markdown,
+            report_show_raw: false,
             settings_path_display,
             data_dir_display,
             log_dir_display,
@@ -925,6 +930,7 @@ impl YubiKeyGenApp {
     fn recompute_report_preview(&mut self, fmt: ReportFormat) {
         self.report_preview_format = fmt;
         let Some(dev) = self.selected_device().cloned() else {
+            self.report_data = None;
             self.report_preview =
                 "Connect a YubiKey to preview and export a sanitized configuration report.".into();
             return;
@@ -951,6 +957,7 @@ impl YubiKeyGenApp {
             ReportFormat::Json => export_json(&report).unwrap_or_else(|e| format!("Error: {e}")),
             ReportFormat::Html => export_html(&report),
         };
+        self.report_data = Some(report);
     }
 
     /// Returns whether the active wizard plan requires an OpenPGP Admin PIN.
@@ -1890,6 +1897,8 @@ impl YubiKeyGenApp {
             }
             Message::ExportBlankPassphraseSheet => {
                 let sheet = export_blank_passphrase_sheet_text();
+                self.report_data = None;
+                self.report_show_raw = true;
                 self.report_preview = sheet;
                 self.page = NavPage::ProfilesReports;
                 self.profiles_reports_tab = ProfilesReportsTab::ReportsLog;
@@ -1924,7 +1933,11 @@ impl YubiKeyGenApp {
                 self.recompute_report_preview(self.report_preview_format);
             }
             Message::PreviewReport(fmt) => {
+                self.report_show_raw = false;
                 self.recompute_report_preview(fmt);
+            }
+            Message::ToggleReportRawView(raw) => {
+                self.report_show_raw = raw;
             }
             Message::SaveReportToFile(fmt) => {
                 self.recompute_report_preview(fmt);
