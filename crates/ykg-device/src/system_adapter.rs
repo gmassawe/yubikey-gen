@@ -46,6 +46,26 @@ pub fn validate_serial_arg(serial: &str) -> Result<&str> {
     Ok(trimmed)
 }
 
+/// Extracts remaining PIN/PUK retry count from stderr messages like
+/// `ERROR: Invalid PIN/PUK, 2 remaining` or `2 attempt(s) remaining`.
+fn parse_remaining_retries(stderr: &str) -> Option<u8> {
+    let lower = stderr.to_ascii_lowercase();
+    let tokens: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect();
+    for (idx, tok) in tokens.iter().enumerate() {
+        if *tok == "remaining" && idx > 0 {
+            for back in 1..=3.min(idx) {
+                if let Ok(n) = tokens[idx - back].parse::<u8>() {
+                    return Some(n);
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Executes an external command with fixed argv array and optional zeroized stdin payload.
 /// Secrets are strictly written over the private stdin pipe and never appear in CLI argv.
 fn run_argv_with_stdin(
@@ -98,11 +118,13 @@ fn run_argv_with_stdin(
         let lower = stderr.to_ascii_lowercase();
         if lower.contains("wrong pin")
             || lower.contains("bad pin")
+            || lower.contains("invalid pin")
             || lower.contains("incorrect pin")
             || lower.contains("verification failed")
         {
+            let remaining_retries = parse_remaining_retries(&stderr);
             return Err(YkgError::AuthenticationFailed {
-                remaining_retries: None,
+                remaining_retries,
                 detail: format!("{binary_name} rejected the supplied PIN or credential."),
             });
         }
@@ -1176,5 +1198,18 @@ Authentication key:
             pgp.slots[0].fingerprint.as_deref(),
             Some("AAAABBBBCCCCDDDD")
         );
+    }
+
+    #[test]
+    fn parses_remaining_retries_from_ykman_error() {
+        assert_eq!(
+            parse_remaining_retries("ERROR: Invalid PIN/PUK, 2 remaining."),
+            Some(2)
+        );
+        assert_eq!(
+            parse_remaining_retries("Wrong PIN. 7 attempt(s) remaining."),
+            Some(7)
+        );
+        assert_eq!(parse_remaining_retries("Generic failure"), None);
     }
 }

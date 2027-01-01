@@ -518,16 +518,38 @@ pub fn execute_approved_plan<P: DeviceProvider>(
     }
 
     // Pre-validate required credentials before executing any hardware step so a missing
-    // PIN never leaves earlier steps partially applied.
+    // or invalid PIN never leaves earlier steps partially applied or guesses a default PIN.
+    let missing_admin_pin = approval
+        .admin_pin
+        .as_ref()
+        .is_none_or(|p| p.expose_secret().is_empty());
     let missing_new_pin = approval
         .new_pin
         .as_ref()
         .is_none_or(|p| p.expose_secret().is_empty());
     for step in &plan.steps {
         match &step.action {
+            PlannedActionKind::EnableOpenPgpKdf
+            | PlannedActionKind::SetOpenPgpTouchPolicy { .. }
+                if missing_admin_pin =>
+            {
+                return Err(YkgError::Validation(
+                    "OpenPGP Admin PIN must be supplied before executing (factory default on a new key is 12345678).".into(),
+                ));
+            }
             PlannedActionKind::SetFido2Pin if missing_new_pin => {
                 return Err(YkgError::Validation(
                     "FIDO2 PIN must be supplied before executing.".into(),
+                ));
+            }
+            PlannedActionKind::SetFido2Pin
+                if approval
+                    .new_pin
+                    .as_ref()
+                    .is_some_and(|p| p.expose_secret().chars().count() < 4) =>
+            {
+                return Err(YkgError::Validation(
+                    "FIDO2 PIN must be at least 4 characters long.".into(),
                 ));
             }
             PlannedActionKind::ChangePin { .. } if missing_new_pin => {

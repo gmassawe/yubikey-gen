@@ -157,11 +157,13 @@ pub enum Message {
     WizardSetKeyCount(u8),
     WizardStartMultiKeySetup(u8),
     WizardAdvanceToNextYubiKey,
-    WizardResetMultiKeySession,
+    WizardCancelAndRestart,
+    WizardGoToStep(u8),
     WizardSelectProfile(String),
     WizardSetAlgorithm(CryptoAlgorithm),
     WizardTogglePivKeygen(bool),
     WizardStepNext,
+    WizardStepNextPreviewOnly,
     WizardStepBack,
     WizardSetIdentityName(String),
     WizardSetIdentityEmail(String),
@@ -910,6 +912,80 @@ impl YubiKeyGenApp {
         };
     }
 
+    /// Returns whether the active wizard plan requires an OpenPGP Admin PIN.
+    pub fn wizard_requires_openpgp_admin_pin(&self) -> bool {
+        self.current_plan.as_ref().is_some_and(|p| {
+            p.steps.iter().any(|s| {
+                matches!(
+                    s.action,
+                    PlannedActionKind::EnableOpenPgpKdf
+                        | PlannedActionKind::SetOpenPgpTouchPolicy { .. }
+                )
+            })
+        })
+    }
+
+    /// Returns whether the active wizard plan requires setting an initial FIDO2 PIN.
+    pub fn wizard_requires_fido2_pin(&self) -> bool {
+        self.current_plan.as_ref().is_some_and(|p| {
+            p.steps
+                .iter()
+                .any(|s| matches!(s.action, PlannedActionKind::SetFido2Pin))
+        })
+    }
+
+    /// Minimum FIDO2 PIN length reported by the selected device (CTAP2 default is 4).
+    pub fn wizard_min_fido2_pin_len(&self) -> usize {
+        self.selected_device()
+            .and_then(|d| d.fido2.as_ref())
+            .map(|f| usize::from(f.min_pin_length.max(4)))
+            .unwrap_or(4)
+    }
+
+    /// Returns an inline validation message for the OpenPGP Admin PIN on Step 4, if missing.
+    pub fn wizard_admin_pin_error(&self) -> Option<String> {
+        if self.wizard_requires_openpgp_admin_pin() && self.wizard_admin_pin.is_empty() {
+            Some(
+                "Enter your OpenPGP Admin PIN (default on a brand-new YubiKey is 12345678).".into(),
+            )
+        } else {
+            None
+        }
+    }
+
+    /// Returns an inline validation message for the new FIDO2 PIN on Step 4, if missing or too short.
+    pub fn wizard_fido2_pin_error(&self) -> Option<String> {
+        if !self.wizard_requires_fido2_pin() {
+            return None;
+        }
+        let min_len = self.wizard_min_fido2_pin_len();
+        let len = self.wizard_new_pin.chars().count();
+        if len == 0 {
+            Some(format!(
+                "Enter a new FIDO2 PIN (at least {min_len} characters; 6+ recommended)."
+            ))
+        } else if len < min_len {
+            Some(format!(
+                "FIDO2 PIN must be at least {min_len} characters (currently {len})."
+            ))
+        } else {
+            None
+        }
+    }
+
+    /// Returns true if all credentials required to execute the current plan are present and valid.
+    pub fn wizard_credentials_valid(&self) -> bool {
+        self.wizard_admin_pin_error().is_none() && self.wizard_fido2_pin_error().is_none()
+    }
+
+    /// Returns true if Step 1 is currently blocked waiting for a connected or swapped YubiKey.
+    pub fn wizard_step1_blocked(&self) -> bool {
+        let Some(dev) = self.selected_device() else {
+            return true;
+        };
+        self.wizard_awaiting_key_swap || self.wizard_provisioned_serials.contains(&dev.serial)
+    }
+
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Navigate(page) => {
@@ -999,7 +1075,10 @@ impl YubiKeyGenApp {
             Message::WizardSetKeyCount(count) => {
                 let clamped = count.clamp(1, 5);
                 self.wizard_target_key_count = clamped;
-                if self.wizard_current_key_index > clamped {
+                if self.wizard_provisioned_serials.is_empty() {
+                    self.wizard_current_key_index = 1;
+                    self.wizard_awaiting_key_swap = false;
+                } else if self.wizard_current_key_index > clamped {
                     self.wizard_current_key_index = clamped;
                 }
                 self.subkey_loader_count = clamped;
@@ -1057,7 +1136,10 @@ impl YubiKeyGenApp {
                 ));
                 return self.refresh_current_mode_task();
             }
-            Message::WizardResetMultiKeySession => {
+            Message::WizardCancelAndRestart => {
+                self.wizard_admin_pin.clear();
+                self.wizard_new_pin.clear();
+                self.show_wizard_pins = false;
                 self.wizard_current_key_index = 1;
                 self.wizard_provisioned_serials.clear();
                 self.wizard_awaiting_key_swap = false;
@@ -1065,7 +1147,15 @@ impl YubiKeyGenApp {
                 self.wizard_acknowledged = false;
                 self.last_execution = None;
                 self.rebuild_wizard_plan();
-                self.status_notice = Some((false, "Multi-YubiKey setup session reset.".into()));
+                self.status_notice = Some((
+                    false,
+                    "Guided Setup canceled and reset to Step 1. No further changes were applied."
+                        .into(),
+                ));
+            }
+            Message::WizardGoToStep(target) => {
+                self.wizard_step = target.clamp(1, 6);
+                self.rebuild_wizard_plan();
             }
             Message::WizardSelectProfile(id) => {
                 self.wizard_profile_id = id;
@@ -1080,9 +1170,48 @@ impl YubiKeyGenApp {
                 self.rebuild_wizard_plan();
             }
             Message::WizardStepNext => {
-                if self.wizard_step < 6 {
+                if self.wizard_step == 1 && self.wizard_step1_blocked() {
+                    self.status_notice = Some((
+                        true,
+                        if self.selected_device().is_none() {
+                            "Connect a YubiKey and click Refresh before continuing.".into()
+                        } else {
+                            format!(
+                                "Unplug the already-configured YubiKey, insert YubiKey {} of {}, and click Refresh before continuing.",
+                                self.wizard_current_key_index, self.wizard_target_key_count
+                            )
+                        },
+                    ));
+                    return Task::none();
+                }
+                if self.wizard_step == 4 {
+                    self.rebuild_wizard_plan();
+                    if let Some(err) = self
+                        .wizard_fido2_pin_error()
+                        .or_else(|| self.wizard_admin_pin_error())
+                    {
+                        self.status_notice = Some((
+                            true,
+                            format!(
+                                "{err} Fix the PIN above, or choose 'Continue (Preview only)' to inspect the plan without writing to hardware."
+                            ),
+                        ));
+                        return Task::none();
+                    }
+                }
+                if self.wizard_step < 5 {
                     self.wizard_step += 1;
                     self.rebuild_wizard_plan();
+                }
+            }
+            Message::WizardStepNextPreviewOnly => {
+                if self.wizard_step == 4 {
+                    self.wizard_step = 5;
+                    self.rebuild_wizard_plan();
+                    self.status_notice = Some((
+                        false,
+                        "Proceeding to Step 5 for Preview only. Applying changes requires valid credentials.".into(),
+                    ));
                 }
             }
             Message::WizardStepBack => {
@@ -1151,18 +1280,22 @@ impl YubiKeyGenApp {
                     self.status_notice = Some((true, "No setup plan is available.".into()));
                     return Task::none();
                 };
-                let requires_new_pin = plan.steps.iter().any(|s| {
-                    matches!(
-                        s.action,
-                        PlannedActionKind::SetFido2Pin | PlannedActionKind::ChangePin { .. }
-                    )
-                });
-                if requires_new_pin && self.wizard_new_pin.is_empty() {
+                if !self.wizard_acknowledged {
+                    self.status_notice = Some((
+                        true,
+                        "Confirm the target YubiKey checkbox before applying changes.".into(),
+                    ));
+                    return Task::none();
+                }
+                if let Some(err) = self
+                    .wizard_admin_pin_error()
+                    .or_else(|| self.wizard_fido2_pin_error())
+                {
                     self.last_execution = None;
                     self.wizard_step = 4;
                     self.status_notice = Some((
                         true,
-                        "Enter a new FIDO2 PIN below (PIN fields are cleared after each run for security), then click Next to apply.".into(),
+                        format!("{err} (PIN fields are cleared after each run for security.)"),
                     ));
                     return Task::none();
                 }
@@ -2083,5 +2216,37 @@ mod tests {
             app.subkey_loader_plan.as_ref().map(|p| p.cards.len()),
             Some(3)
         );
+    }
+
+    #[test]
+    fn wizard_gates_invalid_credentials_and_supports_cancel_restart() {
+        let (mut app, _) = YubiKeyGenApp::boot_for_test(false);
+        // Select fixture 09412203 (OpenPGP + unset FIDO2 PIN) with Developer Workstation profile
+        app.select_serial("09412203".into());
+        let _ = app.update(Message::WizardSelectProfile("developer-workstation".into()));
+        let _ = app.update(Message::WizardGoToStep(4));
+        assert_eq!(app.wizard_step, 4);
+
+        // Missing PINs block normal Continue on Step 4
+        let _ = app.update(Message::WizardStepNext);
+        assert_eq!(app.wizard_step, 4);
+
+        // Explicit Preview-only override allows advancing to Step 5
+        let _ = app.update(Message::WizardStepNextPreviewOnly);
+        assert_eq!(app.wizard_step, 5);
+
+        // Go back to Step 4, supply valid PINs, then Continue succeeds
+        let _ = app.update(Message::WizardGoToStep(4));
+        let _ = app.update(Message::WizardSetAdminPin("12345678".into()));
+        let _ = app.update(Message::WizardSetNewFidoPin("654321".into()));
+        let _ = app.update(Message::WizardStepNext);
+        assert_eq!(app.wizard_step, 5);
+
+        // Cancel & Start Over clears PINs and resets back to Step 1
+        let _ = app.update(Message::WizardCancelAndRestart);
+        assert_eq!(app.wizard_step, 1);
+        assert!(app.wizard_admin_pin.is_empty());
+        assert!(app.wizard_new_pin.is_empty());
+        assert!(app.wizard_provisioned_serials.is_empty());
     }
 }

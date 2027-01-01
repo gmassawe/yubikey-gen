@@ -8,15 +8,15 @@ use crate::ui::components::{
 };
 use crate::ui::theme::{
     FONT_UI_MEDIUM, FONT_UI_SEMIBOLD, MAX_FORM_WIDTH, SPACE_MD, SPACE_SM, SPACE_XS, SemanticTone,
-    TEXT_BODY, TEXT_CAPTION, TEXT_SUPPORTING, checkbox_style, input_style, primary_button_style,
-    secondary_button_style, surface_panel_style, tab_button_style,
+    TEXT_BODY, TEXT_CAPTION, TEXT_SUPPORTING, checkbox_style, choice_chip_style, input_style,
+    primary_button_style, secondary_button_style, selected_card_style, surface_panel_style,
 };
 use iced::widget::{
     Column, Row, Space, button, checkbox, column, container, row, text, text_input,
 };
 use iced::{Alignment, Element, Length};
 use ykg_core::CryptoAlgorithm;
-use ykg_provisioning::{DryRunCapability, OperationRisk, PlannedActionKind};
+use ykg_provisioning::{DryRunCapability, OperationRisk};
 
 pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
     let t = app.tokens();
@@ -29,7 +29,49 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
         None,
     );
 
-    let stepper = container(wizard_stepper(t, step, 6))
+    let mut stepper_col = Column::new()
+        .spacing(SPACE_XS)
+        .push(wizard_stepper(t, step, 6));
+
+    if app.wizard_target_key_count > 1 {
+        let role_label = if app.wizard_current_key_index == 1 {
+            "Primary".to_string()
+        } else {
+            format!("Backup {}", app.wizard_current_key_index - 1)
+        };
+        let done_summary = if app.wizard_provisioned_serials.is_empty() {
+            "Completed: None yet".to_string()
+        } else {
+            format!(
+                "Completed: {}",
+                app.wizard_provisioned_serials
+                    .iter()
+                    .map(|s| format!("#{s}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        };
+        stepper_col = stepper_col.push(divider(t)).push(
+            row![
+                status_tag(
+                    t,
+                    format!(
+                        "Key {} of {} ({role_label})",
+                        app.wizard_current_key_index, app.wizard_target_key_count
+                    ),
+                    SemanticTone::Accent
+                ),
+                text(done_summary)
+                    .size(TEXT_CAPTION)
+                    .color(t.text_secondary)
+                    .width(Length::Fill),
+            ]
+            .spacing(SPACE_XS)
+            .align_y(Alignment::Center),
+        );
+    }
+
+    let stepper = container(stepper_col)
         .padding(18)
         .width(Length::Fill)
         .style(surface_panel_style(t));
@@ -50,24 +92,99 @@ pub fn view(app: &YubiKeyGenApp) -> Element<'_, Message> {
         back_btn = back_btn.on_press(Message::WizardStepBack);
     }
 
-    let next_btn = button(
-        text(if step < 6 {
-            "Continue"
-        } else {
-            "Return to overview"
-        })
-        .font(FONT_UI_SEMIBOLD)
-        .size(TEXT_BODY),
-    )
-    .padding([9, 18])
-    .style(primary_button_style(t))
-    .on_press(if step < 6 {
-        Message::WizardStepNext
-    } else {
-        Message::Navigate(NavPage::Overview)
-    });
+    let show_cancel = step > 1
+        || !app.wizard_provisioned_serials.is_empty()
+        || app.wizard_current_key_index > 1
+        || app.wizard_awaiting_key_swap;
 
-    let footer = row![back_btn, Space::new().width(Length::Fill), next_btn];
+    let mut left_controls = Row::new().spacing(SPACE_XS).push(back_btn);
+    if show_cancel {
+        left_controls = left_controls.push(
+            button(
+                text("Cancel & Start Over")
+                    .font(FONT_UI_MEDIUM)
+                    .size(TEXT_BODY),
+            )
+            .padding([9, 16])
+            .style(secondary_button_style(t))
+            .on_press(Message::WizardCancelAndRestart),
+        );
+    }
+
+    let mut right_controls = Row::new().spacing(SPACE_XS).align_y(Alignment::Center);
+    match step {
+        1 => {
+            let mut next_btn = button(text("Continue").font(FONT_UI_SEMIBOLD).size(TEXT_BODY))
+                .padding([9, 18])
+                .style(primary_button_style(t));
+            if !app.wizard_step1_blocked() {
+                next_btn = next_btn.on_press(Message::WizardStepNext);
+            }
+            right_controls = right_controls.push(next_btn);
+        }
+        4 => {
+            if app.wizard_credentials_valid() {
+                right_controls = right_controls.push(
+                    button(text("Continue").font(FONT_UI_SEMIBOLD).size(TEXT_BODY))
+                        .padding([9, 18])
+                        .style(primary_button_style(t))
+                        .on_press(Message::WizardStepNext),
+                );
+            } else {
+                right_controls = right_controls
+                    .push(
+                        button(
+                            text("Continue (Preview only)")
+                                .font(FONT_UI_MEDIUM)
+                                .size(TEXT_BODY),
+                        )
+                        .padding([9, 16])
+                        .style(secondary_button_style(t))
+                        .on_press(Message::WizardStepNextPreviewOnly),
+                    )
+                    .push(
+                        button(text("Continue").font(FONT_UI_SEMIBOLD).size(TEXT_BODY))
+                            .padding([9, 18])
+                            .style(primary_button_style(t)),
+                    );
+            }
+        }
+        5 => {
+            // Step 5 advances exclusively via Preview changes or Apply changes inside the review panel.
+            right_controls = right_controls.push(
+                text("Choose Preview changes or Apply changes above")
+                    .size(TEXT_CAPTION)
+                    .color(t.text_muted),
+            );
+        }
+        6 => {
+            right_controls = right_controls.push(
+                button(
+                    text("Return to overview")
+                        .font(FONT_UI_SEMIBOLD)
+                        .size(TEXT_BODY),
+                )
+                .padding([9, 18])
+                .style(primary_button_style(t))
+                .on_press(Message::Navigate(NavPage::Overview)),
+            );
+        }
+        _ => {
+            right_controls = right_controls.push(
+                button(text("Continue").font(FONT_UI_SEMIBOLD).size(TEXT_BODY))
+                    .padding([9, 18])
+                    .style(primary_button_style(t))
+                    .on_press(Message::WizardStepNext),
+            );
+        }
+    }
+
+    let footer = row![
+        left_controls,
+        Space::new().width(Length::Fill),
+        right_controls
+    ]
+    .align_y(Alignment::Center);
 
     column![
         header,
@@ -99,60 +216,59 @@ fn view_step_device(app: &YubiKeyGenApp) -> Element<'_, Message> {
         };
         let active = app.wizard_target_key_count == count;
         count_row = count_row.push(
-            button(text(label).font(FONT_UI_MEDIUM).size(TEXT_SUPPORTING))
-                .padding([7, 12])
-                .style(tab_button_style(t, active))
-                .on_press(Message::WizardSetKeyCount(count)),
+            button(
+                text(label)
+                    .font(if active {
+                        FONT_UI_SEMIBOLD
+                    } else {
+                        FONT_UI_MEDIUM
+                    })
+                    .size(TEXT_SUPPORTING),
+            )
+            .padding([8, 14])
+            .style(choice_chip_style(t, active))
+            .on_press(Message::WizardSetKeyCount(count)),
         );
     }
 
+    let selected_count_label = match app.wizard_target_key_count {
+        1 => "1 key".to_string(),
+        2 => "2 keys (Primary + Backup)".to_string(),
+        n => format!("{n} keys"),
+    };
+
     col = col.push(
         column![
-            text("How many YubiKeys are you setting up?")
-                .font(FONT_UI_MEDIUM)
-                .size(TEXT_SUPPORTING)
-                .color(t.text_primary),
-            count_row,
-        ]
-        .spacing(6),
-    );
-
-    if app.wizard_target_key_count > 1 {
-        let completed_list = if app.wizard_provisioned_serials.is_empty() {
-            "None yet".to_string()
-        } else {
-            app.wizard_provisioned_serials
-                .iter()
-                .map(|s| format!("#{s}"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-        col = col.push(
             row![
+                text("How many YubiKeys are you setting up?")
+                    .font(FONT_UI_MEDIUM)
+                    .size(TEXT_SUPPORTING)
+                    .color(t.text_primary),
                 status_tag(
                     t,
-                    format!(
-                        "Key {} of {}",
-                        app.wizard_current_key_index, app.wizard_target_key_count
-                    ),
+                    format!("Selected: {selected_count_label}"),
                     SemanticTone::Accent
                 ),
-                text(format!("Completed in this session: {completed_list}"))
-                    .size(TEXT_SUPPORTING)
-                    .color(t.text_secondary)
-                    .width(Length::Fill),
-                button(
-                    text("Reset session")
-                        .font(FONT_UI_MEDIUM)
-                        .size(TEXT_CAPTION)
-                )
-                .padding([5, 10])
-                .style(secondary_button_style(t))
-                .on_press(Message::WizardResetMultiKeySession),
             ]
             .spacing(SPACE_XS)
             .align_y(Alignment::Center),
-        );
+            count_row,
+        ]
+        .spacing(8),
+    );
+
+    if app.wizard_target_key_count > 1 {
+        let total = app.wizard_target_key_count;
+        let current = app.wizard_current_key_index;
+        col = col.push(status_banner(
+            t,
+            SemanticTone::Info,
+            "Multi-key order",
+            &format!(
+                "Configure one YubiKey at a time. Keep YubiKey {current} of {total} connected through Steps 1-6; after it completes successfully, Step 6 will tell you when to unplug it and insert the next YubiKey."
+            ),
+            None,
+        ));
     }
 
     if let Some(dev) = app.selected_device() {
@@ -209,23 +325,33 @@ fn view_step_device(app: &YubiKeyGenApp) -> Element<'_, Message> {
 
 fn view_step_profile(app: &YubiKeyGenApp) -> Element<'_, Message> {
     let t = app.tokens();
-    let mut col = Column::new().spacing(SPACE_SM).push(section_heading(
-        t,
-        "Choose a setup profile",
-        Some("Profiles define recommended settings and never contain PINs or private keys."),
-    ));
+    let mut col = Column::new()
+        .spacing(SPACE_SM)
+        .push(section_heading(
+            t,
+            "Choose a setup profile",
+            Some("Profiles define recommended settings and never contain PINs or private keys."),
+        ))
+        .push(status_banner(
+            t,
+            SemanticTone::Info,
+            "One profile per run",
+            "Your YubiKey can run OpenPGP, PIV, FIDO2, and OATH together. Guided Setup applies one profile at a time so policy defaults (such as Touch: On vs Cached) do not conflict. To add another application later, re-run Guided Setup with another profile or use the Applications tab.",
+            None,
+        ));
 
-    for (idx, profile) in app.profiles.iter().enumerate() {
-        if idx > 0 {
-            col = col.push(divider(t));
-        }
+    for profile in &app.profiles {
         let selected = profile.id == app.wizard_profile_id;
         let select_btn: Element<'_, Message> = if selected {
-            button(text("Selected").font(FONT_UI_MEDIUM).size(TEXT_SUPPORTING))
-                .padding([7, 14])
-                .style(primary_button_style(t))
-                .on_press(Message::WizardSelectProfile(profile.id.clone()))
-                .into()
+            button(
+                text("Selected")
+                    .font(FONT_UI_SEMIBOLD)
+                    .size(TEXT_SUPPORTING),
+            )
+            .padding([7, 14])
+            .style(primary_button_style(t))
+            .on_press(Message::WizardSelectProfile(profile.id.clone()))
+            .into()
         } else {
             button(text("Select").font(FONT_UI_MEDIUM).size(TEXT_SUPPORTING))
                 .padding([7, 14])
@@ -233,7 +359,7 @@ fn view_step_profile(app: &YubiKeyGenApp) -> Element<'_, Message> {
                 .on_press(Message::WizardSelectProfile(profile.id.clone()))
                 .into()
         };
-        col = col.push(
+        let card = container(
             row![
                 column![
                     row![
@@ -258,7 +384,11 @@ fn view_step_profile(app: &YubiKeyGenApp) -> Element<'_, Message> {
             ]
             .spacing(SPACE_MD)
             .align_y(Alignment::Center),
-        );
+        )
+        .padding([12, 14])
+        .width(Length::Fill)
+        .style(selected_card_style(t, selected));
+        col = col.push(card);
     }
     col.into()
 }
@@ -278,22 +408,35 @@ fn view_step_crypto_identity(app: &YubiKeyGenApp) -> Element<'_, Message> {
         alg_row = alg_row.push(
             button(
                 text(alg.to_string())
-                    .font(FONT_UI_MEDIUM)
+                    .font(if active {
+                        FONT_UI_SEMIBOLD
+                    } else {
+                        FONT_UI_MEDIUM
+                    })
                     .size(TEXT_SUPPORTING),
             )
-            .padding([7, 12])
-            .style(tab_button_style(t, active))
+            .padding([8, 14])
+            .style(choice_chip_style(t, active))
             .on_press(Message::WizardSetAlgorithm(alg)),
         );
     }
 
     let mut alg_section = Column::new()
-        .spacing(6)
+        .spacing(8)
         .push(
-            text("Cryptographic algorithm (NIST P-384 or RSA-4096 recommended; legacy algorithms remain available with a warning)")
-                .font(FONT_UI_MEDIUM)
-                .size(TEXT_SUPPORTING)
-                .color(t.text_primary),
+            row![
+                text("Cryptographic algorithm (NIST P-384 or RSA-4096 recommended)")
+                    .font(FONT_UI_MEDIUM)
+                    .size(TEXT_SUPPORTING)
+                    .color(t.text_primary),
+                status_tag(
+                    t,
+                    format!("Selected: {}", app.wizard_algorithm),
+                    SemanticTone::Accent
+                ),
+            ]
+            .spacing(SPACE_XS)
+            .align_y(Alignment::Center),
         )
         .push(alg_row);
 
@@ -460,58 +603,81 @@ fn view_photo_id_picker(app: &YubiKeyGenApp) -> Element<'_, Message> {
 
 fn view_step_credentials(app: &YubiKeyGenApp) -> Element<'_, Message> {
     let t = app.tokens();
-    let needs_fido_pin = app.current_plan.as_ref().is_some_and(|p| {
-        p.steps
-            .iter()
-            .any(|s| matches!(s.action, PlannedActionKind::SetFido2Pin))
-    });
-    let heading = if needs_fido_pin {
+    let needs_admin_pin = app.wizard_requires_openpgp_admin_pin();
+    let needs_fido_pin = app.wizard_requires_fido2_pin();
+    let admin_err = app.wizard_admin_pin_error();
+    let fido_err = app.wizard_fido2_pin_error();
+
+    let heading = if needs_admin_pin || needs_fido_pin {
         "Credentials"
     } else {
         "Credentials (optional)"
+    };
+    let admin_label = if needs_admin_pin {
+        "OpenPGP Admin PIN (required for this plan)"
+    } else {
+        "OpenPGP Admin PIN (optional)"
+    };
+    let admin_helper = if needs_admin_pin {
+        "Enter your current OpenPGP Admin PIN (factory default on a brand-new YubiKey is 12345678). Required so YubiKey Gen never guesses a default PIN and burns retries."
+    } else {
+        "Not needed for the currently planned steps."
     };
     let fido_label = if needs_fido_pin {
         "New FIDO2 PIN (required for this plan)"
     } else {
         "New FIDO2 PIN (optional)"
     };
+    let min_fido = app.wizard_min_fido2_pin_len();
     let fido_helper = if needs_fido_pin {
-        "Required because no FIDO2 PIN is currently set on this YubiKey (at least 4 characters; 6+ recommended)."
+        format!(
+            "Required because no FIDO2 PIN is currently set on this YubiKey (minimum {min_fido} characters; 6+ recommended)."
+        )
     } else {
-        "Optional - a FIDO2 PIN is already set or not required by the selected profile."
+        "Optional - a FIDO2 PIN is already set or not required by the selected profile.".into()
     };
 
-    column![
-        section_heading(
+    let mut col = Column::new().spacing(SPACE_MD).push(section_heading(
+        t,
+        heading,
+        Some("Credentials stay in zeroizing memory for a single attempt, are cleared immediately after use, and are never saved or logged."),
+    ));
+
+    if !app.wizard_credentials_valid() {
+        col = col.push(status_banner(
             t,
-            heading,
-            Some("Credentials stay in zeroizing memory for a single attempt, are cleared immediately after use, and are never saved or logged."),
-        ),
-        password_field(
-            t,
-            "OpenPGP Admin PIN",
-            Some("Leave blank to use the factory default Admin PIN (12345678), or enter your custom OpenPGP Admin PIN."),
+            SemanticTone::Warning,
+            "Required before applying",
+            "Complete the required PIN field(s) below to continue to Apply changes, or use 'Continue (Preview only)' in the footer to inspect the dry-run plan without modifying hardware.",
             None,
+        ));
+    }
+
+    col = col
+        .push(password_field(
+            t,
+            admin_label,
+            Some(admin_helper),
+            admin_err.as_deref(),
             "Enter OpenPGP Admin PIN",
             &app.wizard_admin_pin,
             app.show_wizard_pins,
             Message::WizardSetAdminPin,
             Message::ToggleWizardPinsVisible,
-        ),
-        password_field(
+        ))
+        .push(password_field(
             t,
             fido_label,
-            Some(fido_helper),
-            None,
+            Some(&fido_helper),
+            fido_err.as_deref(),
             "Enter new FIDO2 PIN",
             &app.wizard_new_pin,
             app.show_wizard_pins,
             Message::WizardSetNewFidoPin,
             Message::ToggleWizardPinsVisible,
-        ),
-    ]
-    .spacing(SPACE_MD)
-    .into()
+        ));
+
+    col.into()
 }
 
 fn view_step_review(app: &YubiKeyGenApp) -> Element<'_, Message> {
@@ -545,19 +711,34 @@ fn view_step_review(app: &YubiKeyGenApp) -> Element<'_, Message> {
             col = col.push(status_banner(t, SemanticTone::Warning, "Note", warn, None));
         }
 
-        let missing_fido_pin = plan
-            .steps
-            .iter()
-            .any(|s| matches!(s.action, PlannedActionKind::SetFido2Pin))
-            && app.wizard_new_pin.is_empty();
-        if missing_fido_pin {
-            col = col.push(status_banner(
-                t,
-                SemanticTone::Warning,
-                "PIN required",
-                "This plan sets an initial FIDO2 PIN. Click Back to Step 4 (Credentials) to enter a new FIDO2 PIN before applying changes.",
-                None,
-            ));
+        let creds_valid = app.wizard_credentials_valid();
+        if !creds_valid {
+            let reason = app
+                .wizard_fido2_pin_error()
+                .or_else(|| app.wizard_admin_pin_error())
+                .unwrap_or_else(|| "Required credentials are missing.".into());
+            col = col.push(
+                column![
+                    status_banner(
+                        t,
+                        SemanticTone::Warning,
+                        "Preview only - credentials needed to apply",
+                        &format!(
+                            "{reason} You can run Preview changes now, or return to Step 4 (Credentials) before applying changes to hardware."
+                        ),
+                        None,
+                    ),
+                    button(
+                        text("Edit credentials (Step 4)")
+                            .font(FONT_UI_MEDIUM)
+                            .size(TEXT_SUPPORTING)
+                    )
+                    .padding([7, 14])
+                    .style(secondary_button_style(t))
+                    .on_press(Message::WizardGoToStep(4)),
+                ]
+                .spacing(SPACE_XS),
+            );
         }
 
         for (i, pstep) in plan.steps.iter().enumerate() {
@@ -600,6 +781,15 @@ fn view_step_review(app: &YubiKeyGenApp) -> Element<'_, Message> {
             );
         }
 
+        let can_apply =
+            app.wizard_acknowledged && creds_valid && plan.validation_blockers.is_empty();
+        let mut apply_btn = button(text("Apply changes").font(FONT_UI_SEMIBOLD).size(TEXT_BODY))
+            .padding([9, 18])
+            .style(primary_button_style(t));
+        if can_apply {
+            apply_btn = apply_btn.on_press(Message::WizardExecuteApproved);
+        }
+
         col = col
             .push(divider(t))
             .push(
@@ -618,10 +808,7 @@ fn view_step_review(app: &YubiKeyGenApp) -> Element<'_, Message> {
                         .padding([9, 16])
                         .style(secondary_button_style(t))
                         .on_press(Message::WizardRunDryRun),
-                    button(text("Apply changes").font(FONT_UI_SEMIBOLD).size(TEXT_BODY))
-                        .padding([9, 18])
-                        .style(primary_button_style(t))
-                        .on_press(Message::WizardExecuteApproved),
+                    apply_btn,
                 ]
                 .spacing(SPACE_SM),
             );
@@ -690,22 +877,89 @@ fn view_step_complete(app: &YubiKeyGenApp) -> Element<'_, Message> {
     }
 
     let mut actions = Row::new().spacing(SPACE_SM);
-    if app.wizard_target_key_count > 1 && app.wizard_current_key_index < app.wizard_target_key_count
-    {
-        actions = actions.push(
-            button(
-                text(format!(
-                    "Swap to YubiKey {} of {}",
-                    app.wizard_current_key_index + 1,
-                    app.wizard_target_key_count
-                ))
-                .font(FONT_UI_SEMIBOLD)
-                .size(TEXT_BODY),
-            )
-            .padding([9, 16])
-            .style(primary_button_style(t))
-            .on_press(Message::WizardAdvanceToNextYubiKey),
-        );
+    if let Some(exec) = &app.last_execution {
+        if exec.is_dry_run {
+            if app.wizard_target_key_count > 1 {
+                col = col.push(status_banner(
+                    t,
+                    SemanticTone::Info,
+                    "Preview only",
+                    &format!(
+                        "No changes were written to YubiKey {} of {} (#{}). Click Back to apply changes to this YubiKey before inserting the next one.",
+                        app.wizard_current_key_index,
+                        app.wizard_target_key_count,
+                        exec.target_serial
+                    ),
+                    None,
+                ));
+            }
+        } else if exec.completed_all {
+            if app.wizard_target_key_count > 1
+                && app.wizard_current_key_index < app.wizard_target_key_count
+            {
+                let next_idx = app.wizard_current_key_index + 1;
+                col = col.push(status_banner(
+                    t,
+                    SemanticTone::Success,
+                    &format!(
+                        "YubiKey {} of {} complete - ready for next key",
+                        app.wizard_current_key_index, app.wizard_target_key_count
+                    ),
+                    &format!(
+                        "YubiKey #{} is finished. You can now safely unplug #{}, insert YubiKey {} of {}, and click 'Insert & Configure YubiKey {} of {}' below.",
+                        exec.target_serial,
+                        exec.target_serial,
+                        next_idx,
+                        app.wizard_target_key_count,
+                        next_idx,
+                        app.wizard_target_key_count
+                    ),
+                    None,
+                ));
+                actions = actions.push(
+                    button(
+                        text(format!(
+                            "Insert & Configure YubiKey {next_idx} of {}",
+                            app.wizard_target_key_count
+                        ))
+                        .font(FONT_UI_SEMIBOLD)
+                        .size(TEXT_BODY),
+                    )
+                    .padding([9, 16])
+                    .style(primary_button_style(t))
+                    .on_press(Message::WizardAdvanceToNextYubiKey),
+                );
+            } else if app.wizard_target_key_count > 1 {
+                let all_serials = app
+                    .wizard_provisioned_serials
+                    .iter()
+                    .map(|s| format!("#{s}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                col = col.push(status_banner(
+                    t,
+                    SemanticTone::Success,
+                    &format!("All {} YubiKeys completed", app.wizard_target_key_count),
+                    &format!(
+                        "Completed setup for all {} keys in this session ({all_serials}). You can now load OpenPGP subkeys across keys or export a sanitized report.",
+                        app.wizard_target_key_count
+                    ),
+                    None,
+                ));
+            }
+        } else {
+            // Execution halted early: let user retry cleanly without advancing to the next YubiKey.
+            actions = actions.push(
+                button(
+                    text("Retry this key (Step 4)")
+                        .font(FONT_UI_SEMIBOLD)
+                        .size(TEXT_BODY),
+                )
+                .padding([9, 16])
+                .style(primary_button_style(t))
+                .on_press(Message::WizardGoToStep(4)),
+            );
+        }
     }
     if app.wizard_target_key_count > 1 {
         actions = actions.push(

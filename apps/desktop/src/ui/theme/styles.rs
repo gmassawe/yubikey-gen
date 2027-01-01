@@ -304,6 +304,68 @@ pub fn tab_button_style(
     }
 }
 
+/// High-contrast selectable choice chip (used for key count and cryptographic algorithm selectors).
+pub fn choice_chip_style(
+    t: ThemeTokens,
+    active: bool,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_theme, status| {
+        let (bg, fg, border_color, border_width) = if active {
+            (t.accent_soft, t.accent_text, t.accent, BORDER_FOCUS_WIDTH)
+        } else if matches!(status, button::Status::Hovered) {
+            (
+                t.surface_elevated,
+                t.text_primary,
+                t.text_muted,
+                BORDER_WIDTH,
+            )
+        } else if matches!(status, button::Status::Pressed) {
+            (t.surface_elevated, t.text_primary, t.accent, BORDER_WIDTH)
+        } else {
+            (
+                t.surface_secondary,
+                t.text_secondary,
+                t.border,
+                BORDER_WIDTH,
+            )
+        };
+        button::Style {
+            background: Some(Background::Color(bg)),
+            text_color: fg,
+            border: Border {
+                color: border_color,
+                width: border_width,
+                radius: RADIUS_MD.into(),
+            },
+            shadow: Shadow::default(),
+            snap: true,
+        }
+    }
+}
+
+/// Container style highlighting an active selectable row/card (for example, setup profiles).
+pub fn selected_card_style(t: ThemeTokens, selected: bool) -> impl Fn(&Theme) -> container::Style {
+    move |_theme| container::Style {
+        background: Some(Background::Color(if selected {
+            t.accent_soft
+        } else {
+            t.surface_secondary
+        })),
+        border: Border {
+            color: if selected { t.accent } else { t.border_subtle },
+            width: if selected {
+                BORDER_FOCUS_WIDTH
+            } else {
+                BORDER_WIDTH
+            },
+            radius: RADIUS_MD.into(),
+        },
+        text_color: Some(t.text_primary),
+        shadow: Shadow::default(),
+        snap: true,
+    }
+}
+
 pub fn icon_toggle_style(
     t: ThemeTokens,
     active: bool,
