@@ -4,12 +4,14 @@ All notable changes to **YubiKey Gen** are documented in this file. This project
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
 ### Security
 - Migrated offline advisory catalog signing and verification (`ykg-advisories` and `ykg-advisory-sign`) from Ed25519 to post-quantum **NIST FIPS 204 ML-DSA-87** (Security Category 5 / CNSA 2.0) backed by `aws-lc-rs`.
 - Updated the algorithm registry, PQC readiness engine, bundled advisory catalog (`NIST-IR-8547-PQC`), local device matcher (`LOCAL-CFG-SUB384-ECC`), and cryptographic policies to reflect NIST December 2026 Cryptographic Algorithm Transition Timelines (sub-384-bit curves such as Ed25519, X25519, and P-256 deprecated now and disallowed for new uses after December 31, 2027; P-384/RSA acceptable bridge through December 31, 2028).
 - Defaulted Guided Setup, PIV, and OpenPGP recommendations to NIST P-384 / RSA-4096 while keeping legacy algorithms (Ed25519, NIST P-256, RSA-2048) selectable with inline deprecation warnings for backward compatibility, and added NIST P-384 FIDO2 SSH (`ecdsa-sk -b 384`) planning alongside legacy `ed25519-sk`/`ecdsa-sk`.
 - Updated `zbus` to `5.19.3` (`RUSTSEC-2026-0724`, `RUSTSEC-2026-0740`, `RUSTSEC-2026-0752`), `zvariant` to `5.15.2` (`RUSTSEC-2026-0741`), `owned_ttf_parser` to `0.25.3`, and `ab_glyph` to `0.2.33`.
-- Upgraded `rand` to `0.10.5` and switched offline Ed25519 advisory key generation to direct OS entropy (`SysRng`).
+- Upgraded `rand` to `0.10.5` and switched offline entropy handling to direct OS entropy (`SysRng`).
 - Restricted weekly Yubico advisory discovery (`.github/workflows/advisory-sync.yml`) to least-privilege issue-only reporting (`contents: read`, `issues: write`) instead of automated pull request creation.
 - Added daily scheduled RustSec (`cargo-audit`) and `cargo-deny` auditing (`.github/workflows/security-audit.yml`) with least-privilege job separation and deduplicated failure issue tracking, plus grouped weekly Dependabot monitoring (`.github/dependabot.yml`).
 

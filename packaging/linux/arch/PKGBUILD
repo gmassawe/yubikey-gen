@@ -1,6 +1,6 @@
 # Maintainer: George Massawe <https://github.com/gmassawe/yubikey-gen>
 pkgname=yubikey-gen
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="YubiKey setup and configuration tool"
 arch=('x86_64' 'aarch64')
