@@ -4939,7 +4939,7 @@ checksum = "ac366ea532fa8ee6a992cec9dea525b1dc284e69702f36c2ab5fbebadc81ec86"
 
 [[package]]
 name = "ykg-advisories"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aws-lc-rs",
  "base64",
@@ -4953,7 +4953,7 @@ dependencies = [
 
 [[package]]
 name = "ykg-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "regex",
  "semver",
@@ -4966,7 +4966,7 @@ dependencies = [
 
 [[package]]
 name = "ykg-crypto"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64",
  "rand 0.10.5",
@@ -4979,7 +4979,7 @@ dependencies = [
 
 [[package]]
 name = "ykg-device"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "semver",
  "serde",
@@ -4991,14 +4991,14 @@ dependencies = [
 
 [[package]]
 name = "ykg-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "ykg-policies"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "time",
@@ -5009,7 +5009,7 @@ dependencies = [
 
 [[package]]
 name = "ykg-profiles"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5019,7 +5019,7 @@ dependencies = [
 
 [[package]]
 name = "ykg-provisioning"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "time",
@@ -5035,7 +5035,7 @@ dependencies = [
 
 [[package]]
 name = "ykg-reporting"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "semver",
  "serde",
@@ -5049,7 +5049,7 @@ dependencies = [
 
 [[package]]
 name = "yubikey-gen"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "iced",
  "rfd",

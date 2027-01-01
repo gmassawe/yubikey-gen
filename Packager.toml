@@ -4,7 +4,7 @@
 
 name = "yubikey-gen"
 product-name = "YubiKey Gen"
-version = "0.1.0"
+version = "0.2.0"
 identifier = "io.github.gmassawe.yubikey-gen"
 description = "YubiKey setup and configuration tool."
 long-description = """
