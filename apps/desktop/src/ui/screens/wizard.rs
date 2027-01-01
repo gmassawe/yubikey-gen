@@ -637,23 +637,13 @@ fn view_step_credentials(app: &YubiKeyGenApp) -> Element<'_, Message> {
         "Optional - a FIDO2 PIN is already set or not required by the selected profile.".into()
     };
 
-    let mut col = Column::new().spacing(SPACE_MD).push(section_heading(
-        t,
-        heading,
-        Some("Credentials stay in zeroizing memory for a single attempt, are cleared immediately after use, and are never saved or logged."),
-    ));
-
-    if !app.wizard_credentials_valid() {
-        col = col.push(status_banner(
+    let mut col = Column::new()
+        .spacing(SPACE_MD)
+        .push(section_heading(
             t,
-            SemanticTone::Warning,
-            "Required before applying",
-            "Complete the required PIN field(s) below to continue to Apply changes, or use 'Continue (Preview only)' in the footer to inspect the dry-run plan without modifying hardware.",
-            None,
-        ));
-    }
-
-    col = col
+            heading,
+            Some("Credentials stay in zeroizing memory for a single attempt, are cleared immediately after use, and are never saved or logged."),
+        ))
         .push(password_field(
             t,
             admin_label,
@@ -676,6 +666,16 @@ fn view_step_credentials(app: &YubiKeyGenApp) -> Element<'_, Message> {
             Message::WizardSetNewFidoPin,
             Message::ToggleWizardPinsVisible,
         ));
+
+    if !app.wizard_credentials_valid() {
+        col = col.push(status_banner(
+            t,
+            SemanticTone::Warning,
+            "Required before applying",
+            "Complete the required PIN field(s) above to continue to Apply changes, or use 'Continue (Preview only)' in the footer to inspect the dry-run plan without modifying hardware.",
+            None,
+        ));
+    }
 
     col.into()
 }

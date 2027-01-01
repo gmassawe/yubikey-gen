@@ -942,12 +942,20 @@ impl YubiKeyGenApp {
             .unwrap_or(4)
     }
 
-    /// Returns an inline validation message for the OpenPGP Admin PIN on Step 4, if missing.
+    /// Returns an inline validation message for the OpenPGP Admin PIN on Step 4, if missing or too short.
     pub fn wizard_admin_pin_error(&self) -> Option<String> {
-        if self.wizard_requires_openpgp_admin_pin() && self.wizard_admin_pin.is_empty() {
+        if !self.wizard_requires_openpgp_admin_pin() {
+            return None;
+        }
+        let len = self.wizard_admin_pin.chars().count();
+        if len == 0 {
             Some(
                 "Enter your OpenPGP Admin PIN (default on a brand-new YubiKey is 12345678).".into(),
             )
+        } else if len < 8 {
+            Some(format!(
+                "OpenPGP Admin PIN must be at least 8 characters (currently {len})."
+            ))
         } else {
             None
         }
